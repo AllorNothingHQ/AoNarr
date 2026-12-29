@@ -7,8 +7,8 @@
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/aon082910/AoNarr/issues</Support>
-  <Project>https://github.com/aon082910/AoNarr</Project>
+  <Support>https://github.com/AllorNothingHQ/AoNarr/issues</Support>
+  <Project>https://github.com/AllorNothingHQ/AoNarr</Project>
   <Overview>AoNarr is a self-hosted media manager that unifies Sonarr/Radarr/Lidarr/Readarr/Prowlarr/Bazarr/Whisparr-style functionality across 10 library types (Movies, TV Shows, Anime, Music, Books, Comics, ROMs, Online Videos, Courses, Adult) in one app.&#13;
 &#13;
 This is the browser UI container. It requires the "aonarr-server" container (same repo, "server" tag) to be installed and running — install that one first.&#13;
@@ -19,8 +19,8 @@ The API's own options — including the optional AONARR_CORS_ALLOWED_ORIGINS, fo
   <Category>MediaApp:Video MediaApp:Music MediaApp:Books</Category>
   <License>MIT</License>
   <WebUI>http://[IP]:[PORT:9876]/</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/aon082910/AoNarr/main/templates/aonarr-web.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/aon082910/AoNarr/main/web/public/icon.svg</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/AllorNothingHQ/AoNarr/main/templates/aonarr-web.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/AllorNothingHQ/AoNarr/main/web/public/icon.svg</Icon>
   <ExtraParams>--restart=unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>

@@ -11,7 +11,7 @@ What makes it worth running instead of a pile of separate containers:
 
 ## Install on Unraid
 
-Search for **AoNarr** in Community Applications. If it isn't listed yet, go to Apps → Settings → Template Repositories, add `https://github.com/aon082910/AoNarr`, and pick the `aonarr` template.
+Search for **AoNarr** in Community Applications. If it isn't listed yet, go to Apps → Settings → Template Repositories, add `https://github.com/AllorNothingHQ/AoNarr`, and pick the `aonarr` template.
 
 Or run it with Docker:
 
@@ -69,6 +69,6 @@ A server run outside the container also reads `PORT` (default `8989`), `AONARR_C
 
 ## Help and development
 
-Questions or bugs: [open an issue](https://github.com/aon082910/AoNarr/issues). The full change history is in `CHANGELOG.md`. To work on the code, see `CONTRIBUTING.md`.
+Questions or bugs: [open an issue](https://github.com/AllorNothingHQ/AoNarr/issues). The full change history is in `CHANGELOG.md`. To work on the code, see `CONTRIBUTING.md`.
 
 See `LICENSE` for the license.
