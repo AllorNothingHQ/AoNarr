@@ -227,6 +227,15 @@ function originMatchesHost(originUrl: URL, hostHeader: string, scheme?: string, 
   return (host.port ?? fallbackPort ?? defaultPort) === (originUrl.port || defaultPort);
 }
 
+/** An origin without spaces around it or slashes at its end, in lower case. A loop, not /\/+$/: that pattern takes
+ * seconds on a long run of slashes, and anyone can send one in the Origin header. */
+function normalizeOrigin(origin: string): string {
+  const o = origin.trim();
+  let end = o.length;
+  while (end > 0 && o[end - 1] === "/") end--;
+  return o.slice(0, end).toLowerCase();
+}
+
 /**
  * Whether a browser page served from `origin` may use this API and read its responses. A request
  * with no Origin (curl, scripts, server-to-server webhooks) isn't a cross-origin browser request.
@@ -243,9 +252,9 @@ export function isOriginAllowed(req: express.Request, origin: string | undefined
   if (!origin) return true;
   const allowed = `${getSetting("corsAllowedOrigins") ?? ""},${process.env.AONARR_CORS_ALLOWED_ORIGINS ?? ""}`
     .split(",")
-    .map((o) => o.trim().replace(/\/+$/, "").toLowerCase())
+    .map(normalizeOrigin)
     .filter(Boolean);
-  if (allowed.includes(origin.trim().replace(/\/+$/, "").toLowerCase())) return true;
+  if (allowed.includes(normalizeOrigin(origin))) return true;
 
   let originUrl: URL;
   try {

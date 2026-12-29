@@ -112,7 +112,7 @@ function cleanTitle(title: string): string {
 /** The title with " (year)" added, unless the title already ends in its year. */
 function withYear(title: string, year: number | string | null | undefined): string {
   if (!year) return title;
-  return new RegExp(`\\(?${year}\\)?\\s*$`).test(title) ? title : `${title} (${year})`;
+  return title.trimEnd().replace(/\)$/, "").endsWith(String(year)) ? title : `${title} (${year})`;
 }
 
 /** Tokens that come from a title: with its year, cleaned, and with the article last. */

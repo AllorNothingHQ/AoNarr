@@ -203,6 +203,21 @@ describe("requests routes", () => {
       expect(res.body).toMatchObject({ type: "movie", title: "Allowed Movie", status: "pending" });
     });
 
+    it("takes a whole-number year or none, and refuses anything else", async () => {
+      const { token } = await householdUser("year-check", ["movie"]);
+      const post = (title: string, year: unknown) => request(app).post("/api/requests").set("X-Session-Token", token).send({ type: "movie", title, year });
+
+      for (const year of ["(a+)+b", "2020)", 20.5, -1, 12345, { a: 1 }, [2020], true]) {
+        expect((await post("Bad Year Movie", year)).status, JSON.stringify(year)).toBe(400);
+      }
+      expect(await db.prepare("SELECT id FROM requests WHERE title = 'Bad Year Movie'").all()).toHaveLength(0);
+
+      expect((await post("Number Year", 2020)).body.year).toBe(2020);
+      expect((await post("Text Year", "2021")).body.year).toBe(2021);
+      expect((await post("No Year", null)).body.year).toBeNull();
+      expect((await post("Empty Year", "")).body.year).toBeNull();
+    });
+
     it("drops a client-supplied podcast feed URL but keeps the other external ids", async () => {
       const { token } = await householdUser("requests-podcast-feed", ["podcast", "movie"]);
 

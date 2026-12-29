@@ -194,8 +194,9 @@ const ROM_CUT_PATTERNS = [
   // A whole region parenthetical — one or more comma-separated region names. The older GoodTools
   // single-letter convention (U)/(E)/(J)/(K) is intentionally its own, stricter pattern (matched
   // only when a letter is the ENTIRE parenthetical) to avoid misfiring on a real single-letter word
-  // that happens to sit in parentheses mid-title.
-  /\((USA|Europe|World|Japan|Asia|Australia|Brazil|Canada|China|Denmark|Finland|France|Germany|Greece|Hong Kong|Italy|Korea|Netherlands|Norway|Portugal|Russia|Spain|Sweden|Taiwan|UK|Unknown|Unl)(\s*,\s*[A-Za-z ]+)*\)/i,
+  // that happens to sit in parentheses mid-title. Spaces after a comma belong to the name only: two parts
+  // that can both take them make a crafted file name run for minutes.
+  /\((USA|Europe|World|Japan|Asia|Australia|Brazil|Canada|China|Denmark|Finland|France|Germany|Greece|Hong Kong|Italy|Korea|Netherlands|Norway|Portugal|Russia|Spain|Sweden|Taiwan|UK|Unknown|Unl)(?:\s*(?:,[A-Za-z\s]+)+)?\)/i,
   /\([UEJKA]\)/,
   // Revision/version tags: "(Rev 1)", "(Rev A)", "(v1.1)".
   /\(Rev\s?\w+\)/i,
