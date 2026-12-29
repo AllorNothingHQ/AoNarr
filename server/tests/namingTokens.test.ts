@@ -69,6 +69,7 @@ describe("tokens read from the release and the title (MM15)", () => {
   it("does not repeat a year the title already ends in", () => {
     expect(titleVars("", "Blade Runner 2049", 2017).titleYear).toBe("Blade Runner 2049 (2017)");
     expect(titleVars("", "Movie (2020)", 2020).titleYear).toBe("Movie (2020)");
+    expect(titleVars("", "Movie 2020 ", 2020).titleYear).toBe("Movie 2020 ");
     expect(titleVars("parent", "The Wire", 2002)).toMatchObject({ parentTitleThe: "Wire, The", parentTitleYear: "The Wire (2002)" });
     expect(titleVars("", "Who? Me: Yes!", null).cleanTitle).toBe("Who Me Yes");
   });
@@ -118,5 +119,14 @@ describe("namingTemplateProblem, after the review", () => {
 
   it("writes episodes with a gap as a plain list the app reads back", () => {
     expect(episodeLabel([1, 2, 5])).toBe("01E02E05");
+  });
+});
+
+describe("a year that is not a number", () => {
+  it("is compared as text, never run as a pattern", () => {
+    expect(titleVars("", "Movie", ".*").titleYear).toBe("Movie (.*)");
+    const started = performance.now();
+    titleVars("", `${"a".repeat(22)}!`, "(a+)+b");
+    expect(performance.now() - started).toBeLessThan(50);
   });
 });

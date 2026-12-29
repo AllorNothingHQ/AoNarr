@@ -306,3 +306,13 @@ describe("cross-origin requests", () => {
     expect((await simplePost({ Origin: EVIL })).status).toBe(200);
   });
 });
+
+describe("an Origin header made to be slow", () => {
+  it("is checked at once", async () => {
+    const { isOriginAllowed } = await import("../src/app.js");
+    const req = { headers: {}, header: () => undefined, get: () => undefined } as any;
+    const started = performance.now();
+    isOriginAllowed(req, `${"/".repeat(60_000)}x`);
+    expect(performance.now() - started).toBeLessThan(300);
+  });
+});

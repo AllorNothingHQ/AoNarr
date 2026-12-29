@@ -228,6 +228,18 @@ describe("cleanRomTitle", () => {
     expect(cleanRomTitle("Sonic the Hedgehog (USA, Europe)")).toBe("Sonic the Hedgehog");
   });
 
+  it("strips a region list with spaces around the commas, and leaves an unclosed one alone", () => {
+    expect(cleanRomTitle("Sonic the Hedgehog (USA , Europe , Japan)")).toBe("Sonic the Hedgehog");
+    expect(cleanRomTitle("Sonic the Hedgehog (USA, Europe")).toBe("Sonic the Hedgehog (USA, Europe");
+  });
+
+  it("reads a file name made to stall the region pattern at once", () => {
+    const started = performance.now();
+    cleanRomTitle(`Game (USA${",  a".repeat(15)}!`);
+    cleanRomTitle(`Game (USA${",".padEnd(200)}!`);
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
   it("strips the older GoodTools single-letter region convention, but not a real parenthetical word mid-title", () => {
     expect(cleanRomTitle("Chrono Trigger (U)")).toBe("Chrono Trigger");
   });

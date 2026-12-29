@@ -192,6 +192,18 @@ describe("IGDB token caching", () => {
     }
   });
 
+  it("escapes quotes and backslashes in the IGDB search text", async () => {
+    setSetting("igdbClientId", "cid");
+    setSetting("igdbClientSecret", "csecret");
+    const fetchMock = stub([
+      { test: (u) => u.includes("id.twitch.tv/oauth2/token"), response: ok({ access_token: "t", expires_in: 0 }) },
+      { test: (u) => u.includes("api.igdb.com/v4/games"), response: ok([]) },
+    ]);
+    await metadata.searchMetadata("rom", 'a "b" \\', "igdb");
+    const call = fetchMock.mock.calls.find((c: unknown[]) => String(c[0]).includes("/v4/games")) as unknown as [string, RequestInit];
+    expect(String(call[1].body)).toContain('search "a \\"b\\" \\\\"; fields');
+  });
+
   it("authenticates once and reuses the cached token across calls", async () => {
     setSetting("igdbClientId", "cid");
     setSetting("igdbClientSecret", "csecret");

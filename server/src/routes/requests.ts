@@ -43,6 +43,17 @@ function requestExternalIdsJson(raw: unknown): string | null {
   return kept.length > 0 ? JSON.stringify(Object.fromEntries(kept)) : null;
 }
 
+/** A request's year as a whole number, or null when it has none. SQLite stores any text in an INTEGER column, so
+ * anything else a household account sends is refused here instead of ending up on a library item. */
+function requestYear(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === "" || raw === 0) return null;
+  const year = typeof raw === "number" || (typeof raw === "string" && /^\d{1,4}$/.test(raw)) ? Number(raw) : NaN;
+  // A search result from before year 1 (Open Library's ancient books): a request without a year.
+  if (Number.isInteger(year) && year < 1) return null;
+  if (!Number.isInteger(year) || year > 9999) throw new HttpError(400, "year must be a whole number");
+  return year;
+}
+
 /** Image hosts the metadata searches hand posters out from. A request's poster becomes the library
  * item's poster_url, which the server itself fetches (bulk metadata export), and a household
  * account chooses it — so plain http, data: and any other host (LAN, cloud metadata endpoint) is
@@ -286,6 +297,7 @@ requestsRouter.post(
     const b = req.body ?? {};
     if (!b.type || !b.title) throw new HttpError(400, "type and title are required");
     if (!isValidMediaType(b.type)) throw new HttpError(400, `Unknown media type "${b.type}"`);
+    b.year = requestYear(b.year);
     // Same per-library gate every read path applies — the Requests form only hides disallowed
     // types client-side, and with auto-approve a request for one would add a monitored item to a
     // library this account can't even see, downloaded with no admin ever reviewing it.

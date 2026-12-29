@@ -1953,6 +1953,11 @@ async function getIgdbToken(): Promise<string> {
   return igdbToken.token;
 }
 
+/** Text for a quoted string in an IGDB query. */
+function igdbText(text: string): string {
+  return text.replace(/[\\"]/g, "\\$&");
+}
+
 async function searchRomsIgdb(query: string): Promise<MetadataSearchResult[]> {
   const clientId = requireSetting("igdbClientId", "IGDB Client ID");
   const token = await getIgdbToken();
@@ -1960,7 +1965,7 @@ async function searchRomsIgdb(query: string): Promise<MetadataSearchResult[]> {
   const res = await fetch("https://api.igdb.com/v4/games", {
     method: "POST",
     headers: { "Client-ID": clientId, Authorization: `Bearer ${token}`, "Content-Type": "text/plain" },
-    body: `search "${query.replace(/"/g, '\\"')}"; fields name,first_release_date,cover.url,total_rating,screenshots.url; limit 15;`,
+    body: `search "${igdbText(query)}"; fields name,first_release_date,cover.url,total_rating,screenshots.url; limit 15;`,
   });
   if (!res.ok) throw new Error(`IGDB search failed: HTTP ${res.status}`);
   const body: any = await res.json();
@@ -2051,7 +2056,7 @@ async function fetchIgdbPlatformLogo(platformName: string): Promise<string | nul
   const res = await fetch("https://api.igdb.com/v4/platforms", {
     method: "POST",
     headers: { "Client-ID": clientId, Authorization: `Bearer ${token}`, "Content-Type": "text/plain" },
-    body: `search "${platformName.replace(/"/g, '\\"')}"; fields platform_logo.url; limit 1;`,
+    body: `search "${igdbText(platformName)}"; fields platform_logo.url; limit 1;`,
   });
   if (!res.ok) return null;
   const body: any = await res.json();
