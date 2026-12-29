@@ -589,8 +589,19 @@ settingsRouter.post(
   asyncHandler(async (req, res) => {
     const secret = getSetting("totpSecret");
     if (secret) {
+      // The same count as /totp/check-login: it guards the same code, so guesses here must not come on top.
+      const rateLimitKey = `totp:${clientIp(req)}`;
+      const rateLimit = checkRateLimit(rateLimitKey);
+      if (!rateLimit.allowed) {
+        res.status(429).json({ error: "Too many failed attempts. Try again later.", retryAfterSeconds: rateLimit.retryAfterSeconds });
+        return;
+      }
       const code = req.body?.code;
-      if (!verifyTotp(secret, code ?? "")) throw new HttpError(400, "Invalid code");
+      if (typeof code !== "string" || !verifyTotp(secret, code)) {
+        if (recordFailure(rateLimitKey)) logLockout(null, "admin", "API key 2FA code", clientIp(req));
+        throw new HttpError(400, "Invalid code");
+      }
+      recordSuccess(rateLimitKey);
     }
     setSetting("totpEnabled", "0");
     deleteSetting("totpSecret");

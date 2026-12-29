@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import { db } from "../db/index.js";
 import { config } from "../config.js";
@@ -217,6 +217,26 @@ authRouter.post(
   })
 );
 
+/** Checks a 2FA code of the signed-in account. False when the limit is reached and the 429 is already sent; a wrong code
+ * throws `problem` as a 400. The limit is per account and shared by the routes below: whoever holds the session could
+ * otherwise guess the six digits without end, from any address and over all three routes.
+ * Nothing is awaited between the check and the count, so parallel guesses can't all pass the check. */
+function accountCodeAccepted(req: Request, res: Response, user: { id: number; username: string }, secret: string | null, problem: string): boolean {
+  const rateLimitKey = `accounttotp:${user.id}`;
+  const rateLimit = checkRateLimit(rateLimitKey);
+  if (!rateLimit.allowed) {
+    res.status(429).json({ error: "Too many failed attempts. Try again later.", retryAfterSeconds: rateLimit.retryAfterSeconds });
+    return false;
+  }
+  const code = req.body?.code;
+  if (!secret || typeof code !== "string" || !verifyTotp(secret, code)) {
+    if (recordFailure(rateLimitKey)) logLockout(user.id, user.username, "Account 2FA code", clientIp(req));
+    throw new HttpError(400, problem);
+  }
+  recordSuccess(rateLimitKey);
+  return true;
+}
+
 /** Self-service two-factor for the currently logged-in account (household or admin-via-session —
  * not the legacy API-key admin, which has its own instance-wide TOTP under Settings). */
 authRouter.post(
@@ -230,9 +250,7 @@ authRouter.post(
     // session-token-only compromise (XSS, a leaked/shared token) could otherwise silently swap in
     // the attacker's own authenticator as the account's 2FA, invisibly to the real owner, since
     // "2FA enabled" in the UI wouldn't change. First-time setup has no prior secret to prove.
-    if (user?.totp_enabled && (!user.totp_secret || !verifyTotp(user.totp_secret, req.body?.code ?? ""))) {
-      throw new HttpError(400, "Enter your current 2FA code to set up a new one");
-    }
+    if (user?.totp_enabled && !accountCodeAccepted(req, res, req.auth.user, user.totp_secret, "Enter your current 2FA code to set up a new one")) return;
     const secret = generateBase32Secret();
     await db.prepare("UPDATE users SET totp_secret = ? WHERE id = ?").run(secret, req.auth.user.id);
     res.json({ secret, otpauthUrl: buildOtpauthUrl(secret, req.auth.user.username) });
@@ -247,7 +265,7 @@ authRouter.post(
       | { totp_secret: string | null }
       | undefined;
     if (!user?.totp_secret) throw new HttpError(400, "No pending TOTP setup — call /totp/setup first");
-    if (!verifyTotp(user.totp_secret, req.body?.code ?? "")) throw new HttpError(400, "Invalid code");
+    if (!accountCodeAccepted(req, res, req.auth.user, user.totp_secret, "Invalid code")) return;
     await db.prepare("UPDATE users SET totp_enabled = 1 WHERE id = ?").run(req.auth.user.id);
     res.status(204).send();
   })
@@ -263,9 +281,7 @@ authRouter.post(
     // The client already collects and sends a code for this (Account.tsx's "Enter a code to
     // disable it") — it just wasn't being checked, so a hijacked session token alone could strip
     // 2FA from an account, defeating the point of 2FA surviving a token-only compromise.
-    if (!user?.totp_secret || !verifyTotp(user.totp_secret, req.body?.code ?? "")) {
-      throw new HttpError(400, "Invalid code");
-    }
+    if (!accountCodeAccepted(req, res, req.auth.user, user?.totp_secret ?? null, "Invalid code")) return;
     await db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?").run(req.auth.user.id);
     res.status(204).send();
   })
