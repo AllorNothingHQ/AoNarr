@@ -7,8 +7,8 @@
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/aon082910/AoNarr/issues</Support>
-  <Project>https://github.com/aon082910/AoNarr</Project>
+  <Support>https://github.com/AllorNothingHQ/AoNarr/issues</Support>
+  <Project>https://github.com/AllorNothingHQ/AoNarr</Project>
   <Overview>AoNarr is a self-hosted media manager that unifies Sonarr/Radarr/Lidarr/Readarr/Prowlarr/Bazarr/Whisparr-style functionality across 10 library types (Movies, TV Shows, Anime, Music, Books, Comics, ROMs, Online Videos, Courses, Adult) in one app.&#13;
 &#13;
 This is the API/backend container. You also need the "aonarr-web" container (same repo, "web" tag) for the browser UI — install both. The web container talks to this one over the Docker network by container name, so keep this container's name as "aonarr-server" unless you also change the AONARR_SERVER_HOST variable on the web container to match.&#13;
@@ -19,8 +19,8 @@ Point the Downloads and Media paths at the same shares your download client and 
   <Category>MediaApp:Video MediaApp:Music MediaApp:Books</Category>
   <License>MIT</License>
   <WebUI>http://[IP]:[PORT:8989]/api/health</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/aon082910/AoNarr/main/templates/aonarr-server.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/aon082910/AoNarr/main/web/public/icon.svg</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/AllorNothingHQ/AoNarr/main/templates/aonarr-server.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/AllorNothingHQ/AoNarr/main/web/public/icon.svg</Icon>
   <ExtraParams>--restart=unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>

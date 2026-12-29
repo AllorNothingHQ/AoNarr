@@ -1980,7 +1980,7 @@ class AllDebridAdapter implements DownloadClientAdapter {
         // same shape under `files[]` instead. Reading `magnets[]` unconditionally here meant every
         // single .torrent upload was treated as a rejection even when AllDebrid had accepted it
         // fine, since `magnets` simply doesn't exist in that endpoint's response at all — this was
-        // the reopened https://github.com/aon082910/AoNarr/issues/1 report ("the error has changed"
+        // the reopened https://github.com/AllorNothingHQ/AoNarr/issues/1 report ("the error has changed"
         // after the redirect/torrent-bytes resolution fix: real per-item errors like
         // MAGNET_INVALID_URI stopped surfacing, replaced by the generic fallback message below,
         // because `entry` was always undefined for a torrent-file upload).

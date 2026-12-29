@@ -6,7 +6,7 @@ import { config } from "../config.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const DOCKER_HUB_REPO = "allornothing/aonarr";
-const CHANGELOG_URL = "https://raw.githubusercontent.com/aon082910/AoNarr/main/CHANGELOG.md";
+const CHANGELOG_URL = "https://raw.githubusercontent.com/AllorNothingHQ/AoNarr/main/CHANGELOG.md";
 
 /** A tag is pushed after the image is built (and often after it was smoke-tested), so the pushed time of the
  * very build that is running is later than the build time baked into it. Only a push this much later than

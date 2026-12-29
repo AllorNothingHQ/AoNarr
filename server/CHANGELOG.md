@@ -6946,7 +6946,7 @@ Verification: `tsc --noEmit` clean on both packages; full server suite in a disp
   always `undefined`, so neither the "Ready" check (`=== 4`) nor the failure check (`>= 5`) ever
   fired. The loop just polled every 5 seconds forever, never erroring and never completing — the
   exact "grab started but stuck" symptom from the reporter's Unraid throughput screenshot on
-  https://github.com/aon082910/AoNarr/issues/1, which predates the previous round's fix and was
+  https://github.com/AllorNothingHQ/AoNarr/issues/1, which predates the previous round's fix and was
   never actually explained by it. Fixed by indexing `magnets[0]` (`server/src/services/
   downloadClient.ts`), confirmed against AllDebrid's own documented `/v4.1/magnet/status` response
   shape.
