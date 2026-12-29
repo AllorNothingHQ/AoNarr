@@ -48,7 +48,9 @@ function requestExternalIdsJson(raw: unknown): string | null {
 function requestYear(raw: unknown): number | null {
   if (raw === undefined || raw === null || raw === "" || raw === 0) return null;
   const year = typeof raw === "number" || (typeof raw === "string" && /^\d{1,4}$/.test(raw)) ? Number(raw) : NaN;
-  if (!Number.isInteger(year) || year < 1 || year > 9999) throw new HttpError(400, "year must be a whole number");
+  // A search result from before year 1 (Open Library's ancient books): a request without a year.
+  if (Number.isInteger(year) && year < 1) return null;
+  if (!Number.isInteger(year) || year > 9999) throw new HttpError(400, "year must be a whole number");
   return year;
 }
 

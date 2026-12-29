@@ -207,7 +207,7 @@ describe("requests routes", () => {
       const { token } = await householdUser("year-check", ["movie"]);
       const post = (title: string, year: unknown) => request(app).post("/api/requests").set("X-Session-Token", token).send({ type: "movie", title, year });
 
-      for (const year of ["(a+)+b", "2020)", 20.5, -1, 12345, { a: 1 }, [2020], true]) {
+      for (const year of ["(a+)+b", "2020)", 20.5, 12345, { a: 1 }, [2020], true]) {
         expect((await post("Bad Year Movie", year)).status, JSON.stringify(year)).toBe(400);
       }
       expect(await db.prepare("SELECT id FROM requests WHERE title = 'Bad Year Movie'").all()).toHaveLength(0);
@@ -216,6 +216,10 @@ describe("requests routes", () => {
       expect((await post("Text Year", "2021")).body.year).toBe(2021);
       expect((await post("No Year", null)).body.year).toBeNull();
       expect((await post("Empty Year", "")).body.year).toBeNull();
+      // Open Library gives books from before year 1 a negative year.
+      const ancient = await post("Ancient Year", -750);
+      expect(ancient.status).toBe(201);
+      expect(ancient.body.year).toBeNull();
     });
 
     it("drops a client-supplied podcast feed URL but keeps the other external ids", async () => {
