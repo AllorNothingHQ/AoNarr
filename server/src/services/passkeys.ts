@@ -119,10 +119,10 @@ export function passkeySiteOf(req: Request): { site: PasskeySite } | { problem: 
 // In memory only, like the pending two-factor logins in auth.ts: a ceremony lasts a few minutes, and after a restart the
 // user simply starts it again.
 const CEREMONY_TTL_MS = 5 * 60 * 1000;
-// The sign-in ceremony is started without a login, so the map is capped, and so is what one caller can hold of it:
-// a caller who starts more drops their own oldest ones, never somebody else's.
+// The sign-in ceremony is started without a login, so the map is capped. When it is full, the caller holding the most
+// gives up their oldest one, so a flood from one address pushes out its own. No lower cap per caller: behind a second
+// proxy every client can share one address, and there callers can still push each other out, as before.
 const MAX_CEREMONIES = 5000;
-const MAX_CEREMONIES_PER_OWNER = 100;
 
 export type PasskeyCeremony =
   | { kind: "registration"; challenge: string; site: PasskeySite; userId: number; name: string }
@@ -148,10 +148,7 @@ export function createPasskeyCeremony(ceremony: PasskeyCeremony, owner: string):
     if (entry.expires < now) ceremonies.delete(token);
     else held.set(entry.owner, (held.get(entry.owner) ?? 0) + 1);
   }
-  if ((held.get(owner) ?? 0) >= MAX_CEREMONIES_PER_OWNER) {
-    dropOldestOf(owner);
-  } else if (ceremonies.size >= MAX_CEREMONIES) {
-    // Full with many callers: the one holding the most gives one up.
+  if (ceremonies.size >= MAX_CEREMONIES) {
     dropOldestOf([...held].reduce((most, entry) => (entry[1] > most[1] ? entry : most))[0]);
   }
   const token = crypto.randomBytes(24).toString("hex");

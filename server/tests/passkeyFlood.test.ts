@@ -14,8 +14,8 @@ describe("started passkey ceremonies", () => {
     expect(works(flood[flood.length - 1])).toBe(true);
   });
 
-  it("lets one address have many people signing in at once", () => {
-    const tokens = Array.from({ length: 100 }, () => start("ip:198.51.100.1"));
+  it("lets one address have many people signing in at once (all clients can share a proxy's address)", () => {
+    const tokens = Array.from({ length: 1000 }, () => start("ip:198.51.100.1"));
     expect(tokens.every(works)).toBe(true);
   });
 
