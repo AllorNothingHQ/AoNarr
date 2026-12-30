@@ -396,7 +396,7 @@ authRouter.post(
       // and it has to check who is holding it (PIN, fingerprint, face): that is what makes a passkey two factors.
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
     });
-    const token = createPasskeyCeremony({ kind: "registration", challenge: options.challenge, site: located.site, userId: req.auth.user.id, name });
+    const token = createPasskeyCeremony({ kind: "registration", challenge: options.challenge, site: located.site, userId: req.auth.user.id, name }, `user:${req.auth.user.id}`);
     res.json({ token, options });
   })
 );
@@ -484,7 +484,7 @@ authRouter.post(
     const located = passkeySiteOf(req);
     if ("problem" in located) throw new HttpError(400, located.problem);
     const options = await generateAuthenticationOptions({ rpID: located.site.rpId, userVerification: "required" });
-    res.json({ token: createPasskeyCeremony({ kind: "authentication", challenge: options.challenge }), options });
+    res.json({ token: createPasskeyCeremony({ kind: "authentication", challenge: options.challenge }, `ip:${clientIp(req)}`), options });
   })
 );
 

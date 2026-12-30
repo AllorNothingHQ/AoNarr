@@ -119,24 +119,43 @@ export function passkeySiteOf(req: Request): { site: PasskeySite } | { problem: 
 // In memory only, like the pending two-factor logins in auth.ts: a ceremony lasts a few minutes, and after a restart the
 // user simply starts it again.
 const CEREMONY_TTL_MS = 5 * 60 * 1000;
-// The sign-in ceremony is started without a login, so the map is capped: past this the oldest are dropped.
+// The sign-in ceremony is started without a login, so the map is capped, and so is what one caller can hold of it:
+// a caller who starts more drops their own oldest ones, never somebody else's.
 const MAX_CEREMONIES = 5000;
+const MAX_CEREMONIES_PER_OWNER = 100;
 
 export type PasskeyCeremony =
   | { kind: "registration"; challenge: string; site: PasskeySite; userId: number; name: string }
   | { kind: "authentication"; challenge: string };
 
-const ceremonies = new Map<string, { ceremony: PasskeyCeremony; expires: number }>();
+const ceremonies = new Map<string, { ceremony: PasskeyCeremony; owner: string; expires: number }>();
 
-/** Remembers a started ceremony (its challenge and what it is for) and returns the token the finishing request must bring. */
-export function createPasskeyCeremony(ceremony: PasskeyCeremony): string {
+function dropOldestOf(owner: string): void {
+  for (const [token, entry] of ceremonies) {
+    if (entry.owner === owner) {
+      ceremonies.delete(token);
+      return;
+    }
+  }
+}
+
+/** Remembers a started ceremony (its challenge and what it is for) and returns the token the finishing request must bring.
+ * `owner` is who started it: the client address for a sign-in, the account for a new passkey. */
+export function createPasskeyCeremony(ceremony: PasskeyCeremony, owner: string): string {
   const now = Date.now();
+  const held = new Map<string, number>();
   for (const [token, entry] of ceremonies) {
     if (entry.expires < now) ceremonies.delete(token);
+    else held.set(entry.owner, (held.get(entry.owner) ?? 0) + 1);
   }
-  while (ceremonies.size >= MAX_CEREMONIES) ceremonies.delete(ceremonies.keys().next().value as string);
+  if ((held.get(owner) ?? 0) >= MAX_CEREMONIES_PER_OWNER) {
+    dropOldestOf(owner);
+  } else if (ceremonies.size >= MAX_CEREMONIES) {
+    // Full with many callers: the one holding the most gives one up.
+    dropOldestOf([...held].reduce((most, entry) => (entry[1] > most[1] ? entry : most))[0]);
+  }
   const token = crypto.randomBytes(24).toString("hex");
-  ceremonies.set(token, { ceremony, expires: now + CEREMONY_TTL_MS });
+  ceremonies.set(token, { ceremony, owner, expires: now + CEREMONY_TTL_MS });
   return token;
 }
 
