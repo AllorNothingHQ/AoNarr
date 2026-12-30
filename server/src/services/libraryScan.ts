@@ -18,6 +18,7 @@ import {
   fetchSeriesSeasonsFor,
   fetchArtistAlbumsFor,
   fetchCollectionChildrenFor,
+  fetchImdbIdFor,
   fetchMovieByTmdbId,
   isEpisodeMonitoredByDefault,
   proxyScreenscraperArtwork,
@@ -2425,6 +2426,15 @@ async function refreshOneItem(
       }
     }
 
+    // The IMDb id is a nicety on top of the refresh: a provider that cannot answer, a row that
+    // cannot be written — the item keeps the ids it has and the refresh goes on. Before the
+    // auto tagging rules, which match an IMDb list by this id.
+    try {
+      await backfillImdbId(item.id, type);
+    } catch {
+      // best-effort only — see the comment above
+    }
+
     // Genres, ids and so the lists that hold the title may have changed: auto tagging rules look at it again.
     await evaluateRulesForItem(item.id);
 
@@ -2432,6 +2442,35 @@ async function refreshOneItem(
   } catch {
     return { ok: false };
   }
+}
+
+/**
+ * Adds the IMDb id to an item that carries only another provider's id. A typed indexer search
+ * (t=movie&imdbid, t=series&imdbid) can only aim at a title that has one, and an item
+ * added through a title search often carries just the provider's own id. One lookup per refresh
+ * is enough: an item that already has the id is not asked again, and a provider that cannot
+ * answer leaves the item exactly as it was. So does an item whose ids changed while the lookup ran
+ * (a Different Match, a merge): the answer may belong to the title it was before, so nothing is
+ * written and the next refresh asks again.
+ */
+export async function backfillImdbId(itemId: number, type: string): Promise<void> {
+  const row = (await db.prepare("SELECT external_ids FROM media_items WHERE id = ?").get(itemId)) as
+    | { external_ids: string | null }
+    | undefined;
+  const raw = row?.external_ids;
+  if (!raw || raw === "{}") return;
+  let ids: Record<string, string>;
+  try {
+    ids = JSON.parse(raw);
+  } catch {
+    // A malformed row belongs to whoever wrote it — it is left alone rather than overwritten here.
+    return;
+  }
+  if (typeof ids?.imdb === "string" && /^tt\d+$/.test(ids.imdb)) return;
+  if (!ids?.tmdb && !ids?.tvdb) return;
+  const imdb = await fetchImdbIdFor(type, ids);
+  if (!imdb) return;
+  await db.prepare("UPDATE media_items SET external_ids = ? WHERE id = ? AND external_ids = ?").run(JSON.stringify({ ...ids, imdb }), itemId, raw);
 }
 
 /** Per-item version of refreshLibraryMetadata, for the "Refresh" button on a single media page —
