@@ -63,6 +63,44 @@ async function tick(ms = 20): Promise<void> {
   await new Promise((r) => setTimeout(r, ms));
 }
 
+describe("cron timers", () => {
+  it("rescheduling, switching off and stopping leave no old timer behind in node-cron", () => {
+    const key = uniqueKey("timers");
+    const before = cron.getTasks().size;
+    registerJob({ key, name: "Timers", scheduleType: "cron", defaultSchedule: "0 3 * * *", run: async () => {} });
+    startAllJobs();
+    const started = cron.getTasks().size;
+    expect(started).toBeGreaterThan(before);
+
+    expect(updateJobSchedule(key, "0 4 * * *")).toEqual({ ok: true });
+    expect(updateJobSchedule(key, "0 5 * * *")).toEqual({ ok: true });
+    expect(cron.getTasks().size).toBe(started);
+
+    setJobEnabled(key, false);
+    expect(cron.getTasks().size).toBe(started - 1);
+
+    stopAllJobs();
+    expect(cron.getTasks().size).toBe(before);
+  });
+
+  it("a saved schedule the scheduler refuses does not stop the other jobs from starting", () => {
+    const bad = uniqueKey("bad-saved");
+    const good = uniqueKey("good-saved");
+    // 31 February: accepted by node-cron 3, so it can be in an existing database; node-cron 4 throws on it.
+    setSetting(`jobSchedule_${bad}`, "0 0 31 2 *");
+    registerJob({ key: bad, name: "Bad", scheduleType: "cron", defaultSchedule: "0 3 * * *", run: async () => {} });
+    const withoutGood = (() => {
+      startAllJobs();
+      const size = cron.getTasks().size;
+      stopAllJobs();
+      return size;
+    })();
+    registerJob({ key: good, name: "Good", scheduleType: "cron", defaultSchedule: "0 3 * * *", run: async () => {} });
+    expect(() => startAllJobs()).not.toThrow();
+    expect(cron.getTasks().size).toBe(withoutGood + 1);
+  });
+});
+
 describe("registerJob / listJobs", () => {
   it("registers a job with its default schedule and initial idle state", () => {
     const key = uniqueKey("basic");
