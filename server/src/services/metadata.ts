@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import * as cheerio from "cheerio";
+import { selectAll, selectOne } from "css-select";
+import type { AnyNode, Document, Element } from "domhandler";
+import { textContent } from "domutils";
+import { parse as parseHtml } from "parse5";
+import { adapter as htmlTreeAdapter } from "parse5-htmlparser2-tree-adapter";
 import { parseStringPromise } from "xml2js";
 import { config } from "../config.js";
 import { db } from "../db/index.js";
@@ -1591,21 +1595,34 @@ async function fetchAuthorBooksHardcover(authorId: string): Promise<MetadataSubI
  * search page and an author's book-list page at the time this was written, not guessed blind. */
 const GOODREADS_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
-function parseGoodreadsBookRows($: cheerio.CheerioAPI): { title: string; authorId: string | null; authorName: string; coverUrl: string | null; year: number | null }[] {
+// The HTML libraries are used directly: cheerio 1.2 still requires releases of parse5, domutils and css-what
+// that have known security problems, and does not run on the fixed ones.
+function loadHtml(html: string): Document {
+  return parseHtml(html, { treeAdapter: htmlTreeAdapter });
+}
+
+function findFirst(selector: string, root: AnyNode): Element | null {
+  return selectOne<AnyNode, Element>(selector, root);
+}
+
+function trimmedText(el: Element | null): string {
+  return el ? textContent(el).trim() : "";
+}
+
+function parseGoodreadsBookRows(doc: Document): { title: string; authorId: string | null; authorName: string; coverUrl: string | null; year: number | null }[] {
   const rows: ReturnType<typeof parseGoodreadsBookRows> = [];
-  $('tr[itemtype="http://schema.org/Book"]').each((_, el) => {
-    const row = $(el);
-    const title = row.find("a.bookTitle span[itemprop='name']").first().text().trim();
-    if (!title) return;
-    const authorLink = row.find("a.authorName").first();
-    const authorHref = authorLink.attr("href") ?? "";
+  for (const row of selectAll<AnyNode, Element>('tr[itemtype="http://schema.org/Book"]', doc)) {
+    const title = trimmedText(findFirst("a.bookTitle span[itemprop='name']", row));
+    if (!title) continue;
+    const authorLink = findFirst("a.authorName", row);
+    const authorHref = authorLink?.attribs.href ?? "";
     const authorId = authorHref.match(/\/author\/show\/([^?]+)/)?.[1] ?? null;
-    const authorName = authorLink.find("span[itemprop='name']").text().trim();
-    const coverUrl = row.find("img.bookCover").attr("src") ?? null;
-    const infoText = row.find(".greyText.smallText.uitext").first().text();
+    const authorName = trimmedText(authorLink && findFirst("span[itemprop='name']", authorLink));
+    const coverUrl = findFirst("img.bookCover", row)?.attribs.src ?? null;
+    const infoText = trimmedText(findFirst(".greyText.smallText.uitext", row));
     const yearMatch = infoText.match(/published\s+(\d{4})/);
     rows.push({ title, authorId, authorName, coverUrl, year: yearMatch ? Number(yearMatch[1]) : null });
-  });
+  }
   return rows;
 }
 
@@ -1614,10 +1631,10 @@ async function searchAuthorsGoodreads(query: string): Promise<MetadataSearchResu
   url.searchParams.set("q", query);
   const res = await fetch(url.toString(), { headers: { "User-Agent": GOODREADS_USER_AGENT } });
   if (!res.ok) throw new Error(`Goodreads search failed: HTTP ${res.status}`);
-  const $ = cheerio.load(await res.text());
+  const doc = loadHtml(await res.text());
 
   const seen = new Map<string, MetadataSearchResult>();
-  for (const row of parseGoodreadsBookRows($)) {
+  for (const row of parseGoodreadsBookRows(doc)) {
     if (!row.authorId || !row.authorName || seen.has(row.authorId)) continue;
     seen.set(row.authorId, {
       title: row.authorName,
@@ -1637,8 +1654,8 @@ async function fetchAuthorBooksGoodreads(authorId: string): Promise<MetadataSubI
       headers: { "User-Agent": GOODREADS_USER_AGENT },
     });
     if (!res.ok) throw new Error(`Goodreads author book list failed: HTTP ${res.status}`);
-    const $ = cheerio.load(await res.text());
-    return { items: parseGoodreadsBookRows($), done: $("a.next_page").length === 0 };
+    const doc = loadHtml(await res.text());
+    return { items: parseGoodreadsBookRows(doc), done: findFirst("a.next_page", doc) === null };
   });
   return rows.map((row) => ({
     title: row.title,

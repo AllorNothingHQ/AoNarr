@@ -1,4 +1,4 @@
-import cron from "node-cron";
+import cron, { type ScheduledTask } from "node-cron";
 import { CronExpressionParser } from "cron-parser";
 import { log } from "./logger.js";
 import { getSetting, setSetting } from "./settingsStore.js";
@@ -32,7 +32,7 @@ interface JobState {
   schedule: string;
   /** Switched on (the default). A job switched off has no timer and no catch-up run; "Run now" still works. */
   enabled: boolean;
-  task: cron.ScheduledTask | ReturnType<typeof setInterval> | null;
+  task: ScheduledTask | ReturnType<typeof setInterval> | null;
   running: boolean;
   /** Waiting for the heavy-job slot. */
   queued: boolean;
@@ -252,9 +252,14 @@ function startTask(key: string): void {
   if (!def || !s || !s.enabled) return;
 
   if (def.scheduleType === "cron") {
-    s.task = cron.schedule(s.schedule, () => {
-      execute(key).catch(() => {});
-    });
+    try {
+      s.task = cron.schedule(s.schedule, () => {
+        execute(key).catch(() => {});
+      });
+    } catch (err) {
+      // A saved schedule node-cron refuses (node-cron 3 took "0 0 31 2 *") must not keep the other jobs from starting.
+      log.error(`[jobs] "${def.name}" has no timer: its schedule "${s.schedule}" is not valid (${(err as Error).message})`);
+    }
   } else {
     const seconds = Math.max(5, parseInt(s.schedule, 10) || parseInt(def.defaultSchedule, 10));
     s.task = setInterval(() => {
@@ -266,7 +271,8 @@ function startTask(key: string): void {
 function stopTask(key: string): void {
   const s = state.get(key);
   if (!s?.task) return;
-  if ("stop" in s.task) s.task.stop();
+  // destroy, not stop: node-cron keeps a stopped task in its own list, so every reschedule would leave one behind.
+  if ("destroy" in s.task) void s.task.destroy();
   else clearInterval(s.task);
   s.task = null;
 }
