@@ -27,10 +27,12 @@ type LibraryScan = typeof import("../src/services/libraryScan.js");
 let db: Awaited<ReturnType<typeof setupTestDb>>["db"];
 let backfillImdbId: LibraryScan["backfillImdbId"];
 let refreshOneMediaItem: LibraryScan["refreshOneMediaItem"];
+let autoTag: typeof import("../src/services/autoTag.js");
 
 beforeAll(async () => {
   ({ db } = await setupTestDb());
   ({ backfillImdbId, refreshOneMediaItem } = await import("../src/services/libraryScan.js"));
+  autoTag = await import("../src/services/autoTag.js");
 });
 
 beforeEach(async () => {
@@ -121,6 +123,19 @@ describe("the IMDb id of a refreshed item", () => {
     expect(await idsOf(id)).toEqual({ tmdb: "70523" });
   });
 
+  it("keeps the ids of a Different Match made while the lookup ran", async () => {
+    const id = await insertItem(JSON.stringify({ tmdb: "70523" }));
+    fetchImdbIdFor.mockImplementation(async () => {
+      await db.prepare("UPDATE media_items SET external_ids = ? WHERE id = ?").run(JSON.stringify({ tmdb: "999" }), id);
+      return "tt1234567";
+    });
+
+    await backfillImdbId(id, "series");
+
+    // Neither the old id nor the IMDb id that belongs to it: both describe the title it no longer is.
+    expect(await idsOf(id)).toEqual({ tmdb: "999" });
+  });
+
   it("leaves a malformed row alone rather than overwriting it", async () => {
     const id = await insertItem("not json");
 
@@ -152,5 +167,21 @@ describe("a refresh whose IMDb lookup fails", () => {
     expect(result.ok).toBe(true);
     expect(fetchImdbIdFor).toHaveBeenCalledWith("series", { tmdb: "70523" });
     expect(await idsOf(id)).toEqual({ tmdb: "70523", imdb: "tt1234567" });
+  });
+});
+
+describe("auto tag rules after a refresh", () => {
+  it("see the IMDb id the same refresh added", async () => {
+    fetchByExternalId.mockResolvedValue({ title: "Dark", year: 2017, overview: "A German town", posterUrl: null, externalIds: { tmdb: "70523" } });
+    const id = await insertItem(JSON.stringify({ tmdb: "70523" }));
+    const tagId = Number((await db.prepare("INSERT INTO tags (name) VALUES ('from-imdb-list')").run()).lastInsertRowid);
+    const listId = Number((await db.prepare("INSERT INTO import_lists (name, type, url) VALUES ('Watch', 'imdb', 'u')").run()).lastInsertRowid);
+    await db.prepare("INSERT INTO import_list_entries (list_id, entry_key) VALUES (?, ?)").run(listId, "series:imdb:tt1234567");
+    await autoTag.createAutoTagRule({ name: "From IMDb list", listIds: [listId], tagIds: [tagId] });
+
+    await refreshOneMediaItem(id);
+
+    const tags = (await db.prepare("SELECT tag_id FROM media_item_tags WHERE media_item_id = ?").all(id)) as { tag_id: number }[];
+    expect(tags.map((t) => Number(t.tag_id))).toEqual([tagId]);
   });
 });
