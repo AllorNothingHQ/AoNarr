@@ -158,6 +158,7 @@ export function guessTitleFromText(text: string): string {
   const cutPatterns = [
     /\bS\d{1,2}(E\d{1,3})?\b/i,
     /\b\d{1,2}x\d{1,3}\b/i, // "1x02"
+    /\bseason\s?\d{1,3}[\s,-]{1,3}ep(?:isode)?\s?\d/i, // "Season 1 Episode 7"
     /\bE\d{1,3}\b/i, // bare "E03" — a season-folder-relative episode file with no series name at all
     /\b(19|20)\d{2}\b/,
     /\b(2160p|1080p|720p|480p|bluray|blu-ray|web-?dl|webrip|hdtv|dvdrip|brrip|remux)\b/i,
@@ -285,6 +286,18 @@ export function detectSeasonEpisode(parentFolderName: string, filenameBase: stri
   return { season: null, episodes: [] };
 }
 
+/** The episodes of a file kept straight in its show's own folder with no season anywhere: "Show/Show - Episode 5.mkv",
+ * "Show/E06.mkv". People who use no season folders have one-season shows, so the season is taken to be 1; the scan
+ * gives that up for a show that turns out to have more. Needs the word or the "E": a bare number is no sign. `[]` when
+ * the file is not such a one. */
+function episodesInShowFolder(parentDir: string, rootPath: string | undefined, filenameBase: string): number[] {
+  if (!rootPath || path.resolve(path.dirname(parentDir)) !== path.resolve(rootPath) || SEASON_FOLDER.test(path.basename(parentDir))) return [];
+  const parsed = parseReleaseTitle(filenameBase, FILE_NAME);
+  if (parsed.seasonNumber !== null || parsed.absoluteEpisode != null || parsed.airDate) return [];
+  const match = filenameBase.match(EPISODE_ONLY_RANGE);
+  return match ? expandEpisodeOnlyMatch(match) : [];
+}
+
 /**
  * The episode of a show that a file numbered by something other than season and episode is: a fansub
  * absolute number ("[Group] One Piece - 1085") through the stored `episodes.absolute_episode_number`,
@@ -368,7 +381,11 @@ export function suggestForFile(type: string, filePath: string, rootPath: string)
   const base = path.basename(filePath, path.extname(filePath));
   const parentDir = path.dirname(filePath);
   if (typeConfig.shape === "episodic") {
-    const { season, episodes } = detectSeasonEpisode(path.basename(parentDir), base);
+    let { season, episodes } = detectSeasonEpisode(path.basename(parentDir), base);
+    if (episodes.length === 0 && !typeConfig.sequentialEpisodeFallback) {
+      episodes = episodesInShowFolder(parentDir, rootPath, base);
+      if (episodes.length > 0) season = 1;
+    }
     const loose = path.resolve(parentDir) === path.resolve(rootPath);
     // A name with its own numbering names the show; otherwise the folder does.
     const ownNumbers = !!parseReleaseTitle(base, FILE_NAME).episodeNumbers?.length;
@@ -1131,6 +1148,12 @@ async function scanAndImportLibraryInner(
           season = episodeSidecar.season;
           parsedEpisodes = [episodeSidecar.episode];
         }
+        let seasonAssumed = false;
+        if (parsedEpisodes.length === 0 && !typeConfig.sequentialEpisodeFallback) {
+          parsedEpisodes = episodesInShowFolder(parentDir, fileRootFolders.get(filePath)?.path, base);
+          seasonAssumed = parsedEpisodes.length > 0;
+          if (seasonAssumed) season = 1;
+        }
         // A file numbered only by a fansub absolute number or an air date names its episode through
         // the show's stored episode list: resolved below, once the show is known.
         const numberedByList =
@@ -1340,6 +1363,13 @@ async function scanAndImportLibraryInner(
             // No network / provider unavailable — falls back to the guessed title and placeholder
             // episode below, same as before this enrichment existed.
           }
+        }
+
+        // "Episode 5" of a show with several seasons could be in any of them.
+        if (seasonAssumed && (await db.prepare("SELECT 1 AS ok FROM episodes WHERE media_item_id = ? AND season_number > 1 LIMIT 1").get(seriesMatch.id))) {
+          result.skipped++;
+          result.skippedFiles.push({ path: filePath, reason: `"${seriesMatch.title}" has more than one season, and neither the filename nor the folder says which one this is` });
+          continue;
         }
 
         if (episode === null) {
