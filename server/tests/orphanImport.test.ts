@@ -130,6 +130,8 @@ describe("linking an orphaned file", () => {
     const secret = touch(path.join(outside, "secret.mkv"));
     expect((await link({ path: secret, mediaItemId: filmId })).status).toBe(400);
     expect((await link({ path: path.join(root, "..", path.basename(outside), "secret.mkv"), mediaItemId: filmId })).status).toBe(400);
+    // Whether a file outside exists is not told either.
+    expect((await link({ path: path.join(outside, "missing.mkv"), mediaItemId: filmId })).status).toBe(400);
     fs.symlinkSync(secret, path.join(root, "link.mkv"));
     expect((await link({ path: path.join(root, "link.mkv"), mediaItemId: filmId })).status).toBe(400);
     expect((await link({ path: path.join(root, "missing.mkv"), mediaItemId: filmId })).status).toBe(404);

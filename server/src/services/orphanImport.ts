@@ -72,15 +72,15 @@ export async function linkOrphanedFile(input: {
   if (typeConfig.multiFilePerChild) throw new HttpError(400, `${typeConfig.label} files are kept by folder: use Scan & Import on the title instead`);
 
   const roots = ((await db.prepare("SELECT * FROM root_folders WHERE media_type = ?").all(item.type)) as any[]).map(rootFolderFromRow);
-  // The real path decides, so a link inside a root folder never brings in a file from outside it.
+  const notInside = () => new HttpError(400, `The file is not in a root folder of the ${typeConfig.label} library`);
+  // Checked on the text of the path first, so nothing outside the root folders is even looked at.
+  const root = roots.map((r) => path.resolve(r.path) + path.sep).find((r) => filePath.startsWith(r));
+  if (!root || !filePath.startsWith(root)) throw notInside();
+  // Then on the real path, so a link inside a root folder never brings in a file from outside it.
   const realFile = await fs.promises.realpath(filePath).catch(() => null);
   if (!realFile || !(await fs.promises.stat(realFile)).isFile()) throw new HttpError(404, "File not found");
-  let inside = false;
-  for (const root of roots) {
-    const realRoot = await fs.promises.realpath(root.path).catch(() => null);
-    if (realRoot && filePath.startsWith(path.resolve(root.path) + path.sep) && realFile.startsWith(realRoot + path.sep)) inside = true;
-  }
-  if (!inside) throw new HttpError(400, `The file is not in a root folder of the ${typeConfig.label} library`);
+  const realRoot = await fs.promises.realpath(root).catch(() => null);
+  if (!realRoot || !realFile.startsWith(realRoot + path.sep)) throw notInside();
   if (!typeConfig.extensions.includes(path.extname(filePath).toLowerCase())) throw new HttpError(400, `${typeConfig.label} does not take ${path.extname(filePath) || "such"} files`);
   if (await trackedAnywhere(filePath)) throw new HttpError(409, "The file already belongs to a title");
 
