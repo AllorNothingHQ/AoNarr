@@ -73,6 +73,37 @@ describe("/api/media/:id/aliases", () => {
   });
 });
 
+describe("GET /api/media/:id/aliases for a restricted household account", () => {
+  async function householdToken(username: string, type: string, maxContentRating: string | null): Promise<string> {
+    const { createSession, hashPassword } = await import("../src/services/auth.js");
+    const userId = Number(
+      (
+        await db
+          .prepare("INSERT INTO users (username, password_hash, role, max_content_rating) VALUES (?, ?, 'user', ?)")
+          .run(username, hashPassword("x"), maxContentRating)
+      ).lastInsertRowid
+    );
+    await db.prepare("INSERT INTO user_library_access (user_id, media_type) VALUES (?, ?)").run(userId, type);
+    return (await createSession(userId)).token;
+  }
+
+  it("answers 403 for an item above the rating cap or in a library the account may not see, and lists the rest", async () => {
+    const { storeAliases } = await import("../src/services/releaseAliases.js");
+    const id = await insertMovie("Restricted Alias Film");
+    await db.prepare("UPDATE media_items SET content_rating = 'R' WHERE id = ?").run(id);
+    await storeAliases(id, ["Hidden Working Title"], "user");
+    const read = async (token: string) => request(app).get(`/api/media/${id}/aliases`).set("X-Session-Token", token);
+
+    const capped = await read(await householdToken("alias-capped", "movie", "PG-13"));
+    const otherLibrary = await read(await householdToken("alias-series-only", "series", null));
+    const allowed = await read(await householdToken("alias-allowed", "movie", "R"));
+
+    expect([capped.status, otherLibrary.status, allowed.status]).toEqual([403, 403, 200]);
+    expect(JSON.stringify([capped.body, otherLibrary.body])).not.toContain("Hidden Working Title");
+    expect(allowed.body.map((r: any) => r.title)).toContain("Hidden Working Title");
+  });
+});
+
 describe("rematch and add keep the alias index current", () => {
   it("drops the previous title after a rematch, since it is usually another work's, and rekeys the primary title", async () => {
     refreshOneMediaItem.mockReset().mockResolvedValue({ ok: true, childrenAdded: 0 });
