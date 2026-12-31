@@ -158,6 +158,7 @@ export function guessTitleFromText(text: string): string {
   const cutPatterns = [
     /\bS\d{1,2}(E\d{1,3})?\b/i,
     /\b\d{1,2}x\d{1,3}\b/i, // "1x02"
+    /\bseason\s?\d{1,3}[\s,-]{1,3}ep(?:isode)?\s?\d/i, // "Season 1 Episode 7"
     /\bE\d{1,3}\b/i, // bare "E03" — a season-folder-relative episode file with no series name at all
     /\b(19|20)\d{2}\b/,
     /\b(2160p|1080p|720p|480p|bluray|blu-ray|web-?dl|webrip|hdtv|dvdrip|brrip|remux)\b/i,
@@ -233,7 +234,7 @@ export function cleanRomTitle(text: string): string {
 const SEASON_FOLDER = /^season\s*0*(\d{1,3})$|^s0*(\d{1,3})$|^specials$/i;
 const EPISODE_X_FORMAT = /\b0*(\d{1,2})x0*(\d{1,3})\b/i; // "1x01"
 
-const EPISODE_ONLY_RANGE = /\bE0*(\d{1,3})(?:-E?0*(\d{1,3})|((?:E0*\d{1,3})+))?\b/i;
+const EPISODE_ONLY_RANGE = /\bE(?:p(?:isode)?[ ._]?)?0*(\d{1,3})(?:-E?0*(\d{1,3})|((?:[ ._]*(?:[&+,]|and\b)?[ ._]*E0*\d{1,3})+))?\b/i;
 
 /** Every episode number a bare "E01"/"E01-E02"/"E01E02" marker (no season prefix, used with the
  * SEASON_FOLDER fallback below) covers — same range/chain expansion releaseParser.ts's
@@ -283,6 +284,18 @@ export function detectSeasonEpisode(parentFolderName: string, filenameBase: stri
     if (epMatch) return { season, episodes: expandEpisodeOnlyMatch(epMatch) };
   }
   return { season: null, episodes: [] };
+}
+
+/** The episodes of a file kept straight in its show's own folder with no season anywhere: "Show/Show - Episode 5.mkv",
+ * "Show/E06.mkv". People who use no season folders have one-season shows, so the season is taken to be 1; the scan
+ * gives that up for a show that turns out to have more. Needs the word or the "E": a bare number is no sign. `[]` when
+ * the file is not such a one. */
+function episodesInShowFolder(parentDir: string, rootPath: string | undefined, filenameBase: string): number[] {
+  if (!rootPath || path.resolve(path.dirname(parentDir)) !== path.resolve(rootPath) || SEASON_FOLDER.test(path.basename(parentDir))) return [];
+  const parsed = parseReleaseTitle(filenameBase, FILE_NAME);
+  if (parsed.seasonNumber !== null || parsed.absoluteEpisode != null || parsed.airDate) return [];
+  const match = filenameBase.match(EPISODE_ONLY_RANGE);
+  return match ? expandEpisodeOnlyMatch(match) : [];
 }
 
 /**
@@ -361,6 +374,31 @@ async function findShowSidecarFor(
  * instead of the old single-level "Season NN" special case — a course folder can have arbitrarily
  * named/nested subfolders (Module 1, Week 2, ...) that aren't "Season NN" at all, and each one used
  * to get mistaken for its own separate course. */
+/** What a file's name and folders say it is, for a person to check before linking it by hand (orphanImport.ts). Reads no
+ * file and changes nothing; every part is empty when nothing could be read from the path. */
+export function suggestForFile(type: string, filePath: string, rootPath: string): { title: string; seasonNumber: number | null; episodeNumbers: number[] } {
+  const typeConfig = getMediaTypeConfig(type);
+  const base = path.basename(filePath, path.extname(filePath));
+  const parentDir = path.dirname(filePath);
+  if (typeConfig.shape === "episodic") {
+    let { season, episodes } = detectSeasonEpisode(path.basename(parentDir), base);
+    if (episodes.length === 0 && !typeConfig.sequentialEpisodeFallback) {
+      episodes = episodesInShowFolder(parentDir, rootPath, base);
+      if (episodes.length > 0) season = 1;
+    }
+    const loose = path.resolve(parentDir) === path.resolve(rootPath);
+    // A name with its own numbering names the show; otherwise the folder does.
+    const ownNumbers = !!parseReleaseTitle(base, FILE_NAME).episodeNumbers?.length;
+    const title = ownNumbers || loose ? guessSeriesTitle(parentDir, base) : guessShowTitleFromFolder(parentDir, typeConfig.sequentialEpisodeFallback ? rootPath : undefined);
+    return { title, seasonNumber: season, episodeNumbers: episodes };
+  }
+  if (typeConfig.shape === "collection") {
+    const segments = path.relative(rootPath, filePath).split(path.sep).filter(Boolean);
+    return { title: guessTitleFromText(segments.length > 1 ? segments[0] : base), seasonNumber: null, episodeNumbers: [] };
+  }
+  return { title: type === "rom" ? cleanRomTitle(base) : guessMovieTitle(base), seasonNumber: null, episodeNumbers: [] };
+}
+
 function guessShowTitleFromFolder(parentDir: string, rootPath?: string): string {
   if (rootPath) {
     const topFolder = topLevelFolderPath(parentDir, rootPath);
@@ -1080,6 +1118,10 @@ async function scanAndImportLibraryInner(
   // scanAndImportLibrary's own comment on jobId above) — safe to call unconditionally.
   updateBackgroundJob("scan", type, { total: files.length });
 
+  // Shows not in the library that a provider lists with several seasons, by the title their files gave: found out once
+  // per scan, for files that name an episode but no season (episodesInShowFolder).
+  const newWithSeveralSeasons = new Set<string>();
+
   for (const filePath of files) {
     if (signal?.aborted) break;
     incrementBackgroundJobDone("scan", type);
@@ -1109,6 +1151,12 @@ async function scanAndImportLibraryInner(
         if (episodeSidecar?.season != null && episodeSidecar?.episode != null && parsedEpisodes.length <= 1) {
           season = episodeSidecar.season;
           parsedEpisodes = [episodeSidecar.episode];
+        }
+        let seasonAssumed = false;
+        if (parsedEpisodes.length === 0 && !typeConfig.sequentialEpisodeFallback) {
+          parsedEpisodes = episodesInShowFolder(parentDir, fileRootFolders.get(filePath)?.path, base);
+          seasonAssumed = parsedEpisodes.length > 0;
+          if (seasonAssumed) season = 1;
         }
         // A file numbered only by a fansub absolute number or an air date names its episode through
         // the show's stored episode list: resolved below, once the show is known.
@@ -1243,6 +1291,16 @@ async function scanAndImportLibraryInner(
           parsedEpisodes = [numbered.episode];
         }
 
+        const seasonUnclear = (title: string) => {
+          result.skipped++;
+          result.skippedFiles.push({ path: filePath, reason: `"${title}" has more than one season, and neither the filename nor the folder says which one this is` });
+        };
+        if (!seriesMatch && seasonAssumed && newWithSeveralSeasons.has(guessedTitle)) {
+          seasonUnclear(guessedTitle);
+          continue;
+        }
+
+        const isNewShow = !seriesMatch;
         if (!seriesMatch) {
           // A scan run to link one new title's files never creates another title.
           if (linkOnly) {
@@ -1319,6 +1377,18 @@ async function scanAndImportLibraryInner(
             // No network / provider unavailable — falls back to the guessed title and placeholder
             // episode below, same as before this enrichment existed.
           }
+        }
+
+        // "Episode 5" of a show with several seasons could be in any of them.
+        if (seasonAssumed && (await db.prepare("SELECT 1 AS ok FROM episodes WHERE media_item_id = ? AND season_number > 1 LIMIT 1").get(seriesMatch.id))) {
+          // Added for this file alone: without the file it would stay behind as an empty, monitored title.
+          if (isNewShow) {
+            await db.prepare("DELETE FROM media_items WHERE id = ?").run(seriesMatch.id);
+            seriesItems.splice(seriesItems.indexOf(seriesMatch), 1);
+            newWithSeveralSeasons.add(guessedTitle);
+          }
+          seasonUnclear(seriesMatch.title);
+          continue;
         }
 
         if (episode === null) {

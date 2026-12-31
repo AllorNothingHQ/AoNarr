@@ -727,6 +727,33 @@ describe("parseReleaseTitle title isolation — review follow-ups", () => {
   });
 });
 
+describe("parseReleaseTitle — several episodes in one file, as people name them", () => {
+  it.each([
+    ["Show S01E01 & E02", [1, 2]],
+    ["Show S01E01+E02+E03", [1, 2, 3]],
+    ["Show S01E01, E02", [1, 2]],
+    ["Show S01E01 and E02", [1, 2]],
+    ["Show S01E01 & S01E02", [1, 2]],
+    ["Show S01E01 & E03", [1, 3]],
+    ["Show S01E01~E03", [1, 2, 3]],
+    ["Show S01E01 - E03", [1, 2, 3]],
+    ["Show S01E01E02 & E03", [1, 2, 3]],
+    ["Show S01E01-Part1-S01E02-Part2", [1, 2]],
+    ["Show 1x01-1x02", [1, 2]],
+    ["Show 1x01 & 1x02", [1, 2]],
+    ["Show Season 1 Episode 1 & 2", [1, 2]],
+  ])("%s", (name, episodes) => {
+    expect(parseReleaseTitle(name, FILE_NAME)).toMatchObject({ seasonNumber: 1, episodeNumbers: episodes, title: "Show" });
+  });
+
+  it.each(["Show S01E01 & 2 Fast", "Show S01E01 - Episode 2 of the Tale", "Show S01E01, Part 2", "Show S01E01 and Everything", "Show Season 1 Episode 1 & 7 Dwarfs", "Show S01E01 & S02E02"])(
+    "keeps one episode for a number in the episode's own title: %s",
+    (name) => {
+      expect(parseReleaseTitle(name, FILE_NAME)).toMatchObject({ seasonNumber: 1, episodeNumbers: [1] });
+    }
+  );
+});
+
 describe("parseReleaseTitle — Round 4 conventions", () => {
   it("reads every way of writing a multi-episode release", () => {
     for (const title of [

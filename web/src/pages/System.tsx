@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, downloadFile, openEventStream, uploadRaw } from "../api/client.js";
 import FolderPicker from "../components/FolderPicker.js";
+import OrphanLinkModal, { type OrphanedFile } from "../components/OrphanLinkModal.js";
 import SettingsSectionTiles from "../components/SettingsSectionTiles.js";
 import { useMediaTypes } from "../hooks/useMediaTypes.js";
 import { useSortableTable } from "../hooks/useSortableTable.js";
@@ -156,11 +157,6 @@ interface HealthReport {
   issues?: { source: string; severity: "error" | "warning"; message: string }[];
 }
 
-interface OrphanedFile {
-  path: string;
-  sizeBytes: number;
-}
-
 interface UnmonitoredNoFileItem {
   id: number;
   type: string;
@@ -220,6 +216,7 @@ export default function System() {
     "item"
   );
   const [orphaned, setOrphaned] = useState<OrphanedFile[] | null>(null);
+  const [linkingOrphan, setLinkingOrphan] = useState<OrphanedFile | null>(null);
   const { sortRows: sortOrphaned, sortableHeader: orphanedHeader } = useSortableTable<OrphanedFile, "path" | "size">("path");
   const [orphanedIncremental, setOrphanedIncremental] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -1431,18 +1428,32 @@ export default function System() {
               {orphanedIncremental && " (incremental — only folders changed since the last scan; run a full scan for a complete list)"}.
             </p>
             {orphaned.length > 0 && (
+              <p style={{ color: "var(--muted)", fontSize: "0.85rem", marginTop: 0 }}>
+                "Scan library for existing files" above brings in every file whose name says what it is. Use Link for the
+                ones it leaves out: you choose the title, and the file stays where it is.
+              </p>
+            )}
+            {orphaned.length > 0 && (
               <table>
                 <thead>
                   <tr>
                     {orphanedHeader("path", "Path")}
                     {orphanedHeader("size", "Size")}
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
                   {sortOrphaned(orphaned, (a, b, key) => (key === "path" ? a.path.localeCompare(b.path) : a.sizeBytes - b.sizeBytes)).map((o) => (
                     <tr key={o.path}>
-                      <td>{o.path}</td>
+                      <td style={{ overflowWrap: "anywhere" }}>{o.path}</td>
                       <td>{formatBytes(o.sizeBytes)}</td>
+                      <td>
+                        {o.linkable && (
+                          <button type="button" className="secondary" onClick={() => setLinkingOrphan(o)} aria-label={`Link ${o.path} to a title`}>
+                            Link...
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1451,6 +1462,17 @@ export default function System() {
           </>
         )}
       </div>
+
+      {linkingOrphan && (
+        <OrphanLinkModal
+          file={linkingOrphan}
+          onClose={() => setLinkingOrphan(null)}
+          onLinked={(filePath) => {
+            setLinkingOrphan(null);
+            setOrphaned((prev) => prev?.filter((o) => o.path !== filePath) ?? null);
+          }}
+        />
+      )}
 
       <h2>Rename Files</h2>
       <div className="form-panel">

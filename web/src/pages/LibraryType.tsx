@@ -1888,6 +1888,21 @@ export function LibraryItemGrid({
       {!loading && items.length === 0 && (
         <p className="empty">Nothing here yet. Add media from the "Add Media" tab.</p>
       )}
+      {!loading && stats.total === 0 && auth.isAdmin && starrImportable && (
+        <p className="empty">
+          Moving from {starrAppName}{mediaServerConfigured ? " or have this library in your media server" : ""}? Import from there first, then
+          run Scan &amp; Import for the files it left out: the import brings each title's details and file paths along, so nothing has to be
+          guessed from file names.{" "}
+          <button type="button" className="secondary" onClick={openStarrImport}>
+            Import from {starrAppName}
+          </button>{" "}
+          {mediaServerConfigured && (
+            <button type="button" className="secondary" onClick={openMediaServerImport}>
+              Import from Media Server
+            </button>
+          )}
+        </p>
+      )}
 
       {viewMode === "poster" ? (
         <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${POSTER_SIZE_PX[posterSize]}px, 1fr))` }}>

@@ -330,6 +330,8 @@ export default function MediaDetail() {
   const [editOverview, setEditOverview] = useState("");
   const [editPosterUrl, setEditPosterUrl] = useState("");
   const [editBackdropUrl, setEditBackdropUrl] = useState("");
+  const [editRootFolderId, setEditRootFolderId] = useState<number | null>(null);
+  const [editMoveFiles, setEditMoveFiles] = useState(true);
   const [savingMetadata, setSavingMetadata] = useState(false);
   const [showRenamePreview, setShowRenamePreview] = useState(false);
   const [importTargets, setImportTargets] = useState<Record<string, number | "">>({});
@@ -748,6 +750,8 @@ export default function MediaDetail() {
     setEditOverview(item.overview ?? "");
     setEditPosterUrl(item.posterUrl ?? "");
     setEditBackdropUrl(item.backdropUrl ?? "");
+    setEditRootFolderId(item.rootFolderId ?? null);
+    setEditMoveFiles(true);
     setShowEditMetadata(true);
   }
 
@@ -756,19 +760,23 @@ export default function MediaDetail() {
     if (!item || !editTitle.trim()) return;
     setSavingMetadata(true);
     try {
+      const folderChanged = editRootFolderId !== null && editRootFolderId !== (item.rootFolderId ?? null);
       const payload = {
         title: editTitle.trim(),
         year: editYear ? Number(editYear) : null,
         overview: editOverview || null,
         posterUrl: editPosterUrl || null,
         backdropUrl: editBackdropUrl || null,
+        // The server moves the files in the background and points the title at the new folder once they are there.
+        ...(folderChanged ? { rootFolderId: editRootFolderId, moveFiles: !!item.hasFile && editMoveFiles } : {}),
       };
       // The server keeps a matching .nfo sidecar in sync with whatever gets saved here (if this
       // item has a file on disk) — see writeNfoSidecar in routes/media.ts, so a media server
       // picks up the correction on its next scan instead of only AoNarr knowing about it.
-      const updated = await api.patch<MediaItem>(`/media/${item.id}`, payload);
+      const { moveJob, ...updated } = await api.patch<MediaItem & { moveJob?: { id: string } }>(`/media/${item.id}`, payload);
       patchItem(item.id, (prev) => ({ ...prev, ...updated }));
       setShowEditMetadata(false);
+      if (moveJob) notify.success(`Moving the files of "${updated.title}" in the background. The new root folder shows here once they have moved.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -2407,6 +2415,30 @@ export default function MediaDetail() {
               sidecar on disk, if it has a file, so a media server picks up the poster correction on
               its next scan.
             </p>
+            <label htmlFor="mediadetail-root-folder">Root folder</label>
+            <select id="mediadetail-root-folder" value={editRootFolderId ?? ""} onChange={(e) => setEditRootFolderId(e.target.value ? Number(e.target.value) : null)}>
+              {item.rootFolderId == null && <option value="">None set</option>}
+              {rootFolders
+                .filter((f) => f.id === item.rootFolderId || (f.mediaType === item.type && !f.readOnly))
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name?.trim() ? `${f.name.trim()} (${f.path})` : f.path}
+                  </option>
+                ))}
+            </select>
+            {!!item.hasFile && editRootFolderId !== (item.rootFolderId ?? null) && (
+              <>
+                <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input type="checkbox" checked={editMoveFiles} onChange={(e) => setEditMoveFiles(e.target.checked)} style={{ width: "auto" }} />
+                  Move the existing files there too
+                </label>
+                <p style={{ color: "var(--muted)", fontSize: "0.8rem", marginTop: 0 }}>
+                  {editMoveFiles
+                    ? "The title's whole folder moves in the background after you save. Move Files in the toolbar shows a preview first."
+                    : "The files stay where they are. Only new imports go to the new root folder."}
+                </p>
+              </>
+            )}
             {/* Relocated from the old admin metadata table (Sonarr's Edit-modal convention) — these
                 two selects still PATCH instantly on change, independent of the Save button below,
                 exactly as they did in the table. */}

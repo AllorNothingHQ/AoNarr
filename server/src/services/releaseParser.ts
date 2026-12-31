@@ -713,6 +713,18 @@ function absoluteFromOtherForms(title: string): { number: number; index: number 
   return null;
 }
 
+/** One more episode named after the first in words or signs people use in their own file names: "& E02", "+E02", ", E02",
+ * "and E02", "& S01E02" and "-Part1-S01E02-Part2" each add that one episode; "~E02", " - E02" and "to E02" run up to it.
+ * The "E" is required, so a number in the episode's own title ("S01E01 & 2 Fast", "S01E01 - Episode 2 of the Tale") is
+ * never taken for an episode. */
+function nextNamedEpisode(rest: string, season: number): { episode: number; range: boolean; length: number } | null {
+  const tag = `(?:S0*${season}[ ._]?)?E0*(\\d{1,3})(?![\\da-z])`;
+  const list = rest.match(new RegExp(`^(?:[ ._-]*\\(?(?:part|pt)[ ._]?\\d\\)?[ ._-]*|[ ._]*(?:[&+,]|and\\b)[ ._]*)${tag}`, "i"));
+  if (list) return { episode: Number(list[1]), range: false, length: list[0].length };
+  const range = rest.match(new RegExp(`^[ ._]*(?:~|-|to\\b)[ ._]*${tag}`, "i"));
+  return range ? { episode: Number(range[1]), range: true, length: range[0].length } : null;
+}
+
 /** "-04-05" or ".S01E06" after the last episode of a multi-episode release: Sonarr reads the list
  * first to last. Returns the episodes added after `last`. */
 function extendEpisodeList(title: string, from: number, season: number, last: number): number[] {
@@ -724,13 +736,14 @@ function extendEpisodeList(title: string, from: number, season: number, last: nu
     const next =
       rest.match(/^-E?(\d{1,3})(?![\da-z])/i) ??
       rest.match(new RegExp(`^[ ._-]*S0*${season}[ ._]?E0*(\\d{1,3})(?!\\d)`, "i")) ??
-      rest.match(new RegExp(`^[ ._-]*0*${season}x0*(\\d{1,3})(?!\\d)`, "i"));
-    if (!next) break;
-    const n = Number(next[1]);
+      rest.match(new RegExp(`^[ ._&+,-]*0*${season}x0*(\\d{1,3})(?!\\d)`, "i"));
+    const named = next ? null : nextNamedEpisode(rest, season);
+    if (!next && !named) break;
+    const n = next ? Number(next[1]) : named!.episode;
     if (n <= current || n - current > MAX_EPISODE_RANGE) break;
-    for (let e = current + 1; e <= n; e++) added.push(e);
+    for (let e = named && !named.range ? n : current + 1; e <= n; e++) added.push(e);
     current = n;
-    at += next[0].length;
+    at += next ? next[0].length : named!.length;
   }
   return added;
 }
@@ -1137,6 +1150,7 @@ export function parseReleaseTitle(rawTitle: string, options?: { file?: boolean }
       // Chained "E01E02E03" / "E01.E02" tags — an explicit list, not necessarily contiguous.
       episodeNumbers = [start];
       for (const m of rangeMatch[6].matchAll(/E(\d{1,3})/gi)) episodeNumbers.push(Number(m[1]));
+      episodeNumbers.push(...extendEpisodeList(title, (rangeMatch.index ?? 0) + rangeMatch[0].length, seasonNumber, Math.max(...episodeNumbers)));
     } else {
       // Single episode, or a hyphenated "-E03"/"-03" range end, or a repeated season tag
       // ("S01E01-S01E02", the same season only) — inclusive.
@@ -1189,10 +1203,18 @@ export function parseReleaseTitle(rawTitle: string, options?: { file?: boolean }
       const end = xMatch[3] ? cappedEnd(start, Number(xMatch[3])) : start;
       episodeNumbers = [];
       for (let e = start; e <= Math.max(start, end); e++) episodeNumbers.push(e);
+      // "1x01-1x02", "1x01 & 1x02": the season is written again before each episode.
+      episodeNumbers.push(...extendEpisodeList(title, (xMatch.index ?? 0) + xMatch[0].length, seasonNumber, Math.max(start, end)));
     } else if (wordMatch) {
       markerIndex = wordMatch.index ?? null;
       seasonNumber = Number(wordMatch[1]);
-      episodeNumbers = [Number(wordMatch[2])];
+      const first = Number(wordMatch[2]);
+      episodeNumbers = [first];
+      const after = (wordMatch.index ?? 0) + wordMatch[0].length;
+      // "Season 1 Episode 1 & 2": the second number has no tag of its own, so only the very next episode is taken.
+      const pair = title.slice(after).match(/^[ ._]*(?:[&+,]|and\b)[ ._]*0*(\d{1,3})(?![\da-z])/i);
+      if (pair && Number(pair[1]) === first + 1) episodeNumbers.push(first + 1);
+      else episodeNumbers.push(...extendEpisodeList(title, after, seasonNumber, first));
     } else if (wordRangeMatch) {
       markerIndex = wordRangeMatch.index ?? null;
       seasonNumber = Number(wordRangeMatch[1]);

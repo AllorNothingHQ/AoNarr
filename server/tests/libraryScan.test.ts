@@ -266,6 +266,13 @@ describe("cleanRomTitle", () => {
 });
 
 describe("detectSeasonEpisode", () => {
+  it("reads episode words and pairs in a season folder", () => {
+    expect(detectSeasonEpisode("Season 01", "Episode 3")).toEqual({ season: 1, episodes: [3] });
+    expect(detectSeasonEpisode("Season 01", "Ep 03 - Title")).toEqual({ season: 1, episodes: [3] });
+    expect(detectSeasonEpisode("Season 01", "E01 & E02")).toEqual({ season: 1, episodes: [1, 2] });
+    expect(detectSeasonEpisode("Season 01", "E01+E02")).toEqual({ season: 1, episodes: [1, 2] });
+  });
+
   it("reads season/episode straight from an S01E01-style filename", () => {
     expect(detectSeasonEpisode("Show", "Show.S02E05.1080p")).toEqual({ season: 2, episodes: [5] });
   });
@@ -806,6 +813,67 @@ describe("scanAndImportLibrary — series (episodic shape)", () => {
     expect(show.title).toBe("Some Show");
     const ep = (await db.prepare("SELECT * FROM episodes WHERE media_item_id = ?").get(show.id)) as any;
     expect(ep).toMatchObject({ season_number: 2, episode_number: 3 });
+  });
+
+  it("reads a show kept without season folders as season 1 when its files say which episode they are", async () => {
+    const folder = await insertRootFolder("series");
+    writeFile(path.join(folder.path, "Flat Show"), "Flat Show - Episode 5.mkv");
+    writeFile(path.join(folder.path, "Flat Show"), "E06.mkv");
+    writeFile(path.join(folder.path, "Flat Show"), "Flat Show Ep07 & E08.mkv");
+    writeFile(path.join(folder.path, "Flat Show"), "09.mkv");
+    writeFile(path.join(folder.path, "Flat Show", "Second Cut"), "Episode 1.mkv");
+    writeFile(folder.path, "Loose Episode 2.mkv");
+    writeFile(path.join(folder.path, "Words"), "Words Season 1 Episode 7.mkv");
+
+    const result = await scanAndImportLibrary("series");
+
+    const found = (await db
+      .prepare("SELECT m.title, e.season_number AS s, e.episode_number AS e FROM episodes e JOIN media_items m ON m.id = e.media_item_id ORDER BY m.title, e.episode_number")
+      .all()) as any[];
+    expect(found.map((r) => `${r.title} ${r.s}x${r.e}`)).toEqual(["Flat Show 1x5", "Flat Show 1x6", "Flat Show 1x7", "Flat Show 1x8", "Words 1x7"]);
+    expect(result.skippedFiles.map((f) => path.basename(f.path)).sort()).toEqual(["09.mkv", "Episode 1.mkv", "Loose Episode 2.mkv"]);
+  });
+
+  it("does not guess the season of such a file when the show has more than one", async () => {
+    const folder = await insertRootFolder("series");
+    const showId = Number(
+      (await db.prepare(`INSERT INTO media_items (type, title, sort_title, monitored, has_file, status) VALUES ('series','Long Show','long show',1,0,'missing')`).run()).lastInsertRowid
+    );
+    for (const season of [1, 2]) {
+      await db.prepare(`INSERT INTO episodes (media_item_id, season_number, episode_number, title, monitored, has_file) VALUES (?,?,5,'Five',1,0)`).run(showId, season);
+    }
+    writeFile(path.join(folder.path, "Long Show"), "Long Show - Episode 5.mkv");
+
+    const result = await scanAndImportLibrary("series");
+
+    expect(result.skipped).toBe(1);
+    expect(result.skippedFiles[0].reason).toContain("more than one season");
+    expect((await db.prepare("SELECT 1 FROM episodes WHERE has_file = 1").all()) as any[]).toHaveLength(0);
+  });
+
+  it("leaves no empty show behind when a new one turns out to have more than one season", async () => {
+    const folder = await insertRootFolder("series");
+    writeFile(path.join(folder.path, "Long Show"), "Long Show - Episode 5.mkv");
+    writeFile(path.join(folder.path, "Long Show"), "Long Show - Episode 6.mkv");
+    searchMetadata.mockResolvedValue([{ title: "Long Show", year: 2020, overview: "O", posterUrl: null, externalIds: { tmdb: "5" } }]);
+    fetchSeriesEpisodesFor.mockResolvedValue([
+      { seasonNumber: 1, episodeNumber: 5, title: "S1E5", airDate: null, overview: null },
+      { seasonNumber: 2, episodeNumber: 5, title: "S2E5", airDate: null, overview: null },
+    ]);
+
+    const result = await scanAndImportLibrary("series");
+
+    expect(result).toMatchObject({ matched: 0, created: 0, skipped: 2 });
+    for (const f of result.skippedFiles) expect(f.reason).toContain("more than one season");
+    expect((await db.prepare("SELECT title FROM media_items").all()) as any[]).toEqual([]);
+    expect((await db.prepare("SELECT id FROM episodes").all()) as any[]).toEqual([]);
+    expect(searchMetadata).toHaveBeenCalledTimes(1);
+
+    // A file that names its season still brings the show in, and the unclear ones stay out of it.
+    writeFile(path.join(folder.path, "Long Show"), "Long Show S02E05.mkv");
+    await scanAndImportLibrary("series");
+    const linked = (await db.prepare("SELECT season_number AS s, episode_number AS e FROM episodes WHERE has_file = 1").all()) as any[];
+    expect(linked.map((r) => `${r.s}x${r.e}`)).toEqual(["2x5"]);
   });
 
   it("skips a file with no detectable season/episode at all", async () => {

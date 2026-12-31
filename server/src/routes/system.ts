@@ -53,6 +53,7 @@ import { getSetting } from "../services/settingsStore.js";
 import { createYielder, FS_CALL_TIMEOUT_MS, guardedFsCall, statAsync, statfsAsync } from "../services/fsAsync.js";
 import { getBuildInfo } from "../services/buildInfo.js";
 import { runJobWithResult } from "../services/jobRegistry.js";
+import { describeOrphan, linkOrphanedFile, type OrphanedFile } from "../services/orphanImport.js";
 import { getHealthReport } from "../services/healthReport.js";
 import { uncaughtErrorStats } from "../services/uncaughtErrors.js";
 
@@ -435,7 +436,7 @@ systemRouter.get(
 
     const scanStartedAt = new Date().toISOString();
     const giveEventLoopATurn = createYielder();
-    const orphaned: { path: string; sizeBytes: number }[] = [];
+    const orphaned: OrphanedFile[] = [];
     let skippedDirs = 0;
 
     for (const folder of folders) {
@@ -479,11 +480,8 @@ systemRouter.get(
             extensions.includes(path.extname(entry.name).toLowerCase()) &&
             !knownPaths.has(full)
           ) {
-            try {
-              orphaned.push({ path: full, sizeBytes: (await fs.promises.stat(full)).size });
-            } catch {
-              orphaned.push({ path: full, sizeBytes: 0 });
-            }
+            const sizeBytes = await fs.promises.stat(full).then((s) => s.size, () => 0);
+            orphaned.push(describeOrphan(full, sizeBytes, folder.mediaType, folder.path));
           }
         }
       };
@@ -492,6 +490,29 @@ systemRouter.get(
     }
 
     res.json({ orphaned, incremental: !full, skippedDirs });
+  })
+);
+
+/**
+ * POST /api/system/orphaned-import: links one file of the orphaned list to a title already in the library, where it is:
+ * nothing is moved, renamed or overwritten. Body: { path, mediaItemId } and, for a show, { seasonNumber, episodeNumbers },
+ * or, for a book, comic or video, { subItemId } or { childTitle } for one the title does not list yet.
+ */
+systemRouter.post(
+  "/orphaned-import",
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    const linked = await linkOrphanedFile({
+      path: b.path,
+      mediaItemId: b.mediaItemId,
+      seasonNumber: b.seasonNumber,
+      episodeNumbers: b.episodeNumbers,
+      subItemId: b.subItemId,
+      childTitle: b.childTitle,
+    });
+    const actor = auditActor(req);
+    logAuditEvent(actor.userId, actor.username, "orphaned_file_linked", `${linked.path} -> ${linked.label}`);
+    res.json(linked);
   })
 );
 
