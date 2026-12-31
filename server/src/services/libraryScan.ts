@@ -233,7 +233,7 @@ export function cleanRomTitle(text: string): string {
 const SEASON_FOLDER = /^season\s*0*(\d{1,3})$|^s0*(\d{1,3})$|^specials$/i;
 const EPISODE_X_FORMAT = /\b0*(\d{1,2})x0*(\d{1,3})\b/i; // "1x01"
 
-const EPISODE_ONLY_RANGE = /\bE0*(\d{1,3})(?:-E?0*(\d{1,3})|((?:E0*\d{1,3})+))?\b/i;
+const EPISODE_ONLY_RANGE = /\bE(?:p(?:isode)?[ ._]?)?0*(\d{1,3})(?:-E?0*(\d{1,3})|((?:[ ._]*(?:[&+,]|and\b)?[ ._]*E0*\d{1,3})+))?\b/i;
 
 /** Every episode number a bare "E01"/"E01-E02"/"E01E02" marker (no season prefix, used with the
  * SEASON_FOLDER fallback below) covers — same range/chain expansion releaseParser.ts's
@@ -361,6 +361,27 @@ async function findShowSidecarFor(
  * instead of the old single-level "Season NN" special case — a course folder can have arbitrarily
  * named/nested subfolders (Module 1, Week 2, ...) that aren't "Season NN" at all, and each one used
  * to get mistaken for its own separate course. */
+/** What a file's name and folders say it is, for a person to check before linking it by hand (orphanImport.ts). Reads no
+ * file and changes nothing; every part is empty when nothing could be read from the path. */
+export function suggestForFile(type: string, filePath: string, rootPath: string): { title: string; seasonNumber: number | null; episodeNumbers: number[] } {
+  const typeConfig = getMediaTypeConfig(type);
+  const base = path.basename(filePath, path.extname(filePath));
+  const parentDir = path.dirname(filePath);
+  if (typeConfig.shape === "episodic") {
+    const { season, episodes } = detectSeasonEpisode(path.basename(parentDir), base);
+    const loose = path.resolve(parentDir) === path.resolve(rootPath);
+    // A name with its own numbering names the show; otherwise the folder does.
+    const ownNumbers = !!parseReleaseTitle(base, FILE_NAME).episodeNumbers?.length;
+    const title = ownNumbers || loose ? guessSeriesTitle(parentDir, base) : guessShowTitleFromFolder(parentDir, typeConfig.sequentialEpisodeFallback ? rootPath : undefined);
+    return { title, seasonNumber: season, episodeNumbers: episodes };
+  }
+  if (typeConfig.shape === "collection") {
+    const segments = path.relative(rootPath, filePath).split(path.sep).filter(Boolean);
+    return { title: guessTitleFromText(segments.length > 1 ? segments[0] : base), seasonNumber: null, episodeNumbers: [] };
+  }
+  return { title: type === "rom" ? cleanRomTitle(base) : guessMovieTitle(base), seasonNumber: null, episodeNumbers: [] };
+}
+
 function guessShowTitleFromFolder(parentDir: string, rootPath?: string): string {
   if (rootPath) {
     const topFolder = topLevelFolderPath(parentDir, rootPath);

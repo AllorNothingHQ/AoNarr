@@ -266,6 +266,13 @@ describe("cleanRomTitle", () => {
 });
 
 describe("detectSeasonEpisode", () => {
+  it("reads episode words and pairs in a season folder", () => {
+    expect(detectSeasonEpisode("Season 01", "Episode 3")).toEqual({ season: 1, episodes: [3] });
+    expect(detectSeasonEpisode("Season 01", "Ep 03 - Title")).toEqual({ season: 1, episodes: [3] });
+    expect(detectSeasonEpisode("Season 01", "E01 & E02")).toEqual({ season: 1, episodes: [1, 2] });
+    expect(detectSeasonEpisode("Season 01", "E01+E02")).toEqual({ season: 1, episodes: [1, 2] });
+  });
+
   it("reads season/episode straight from an S01E01-style filename", () => {
     expect(detectSeasonEpisode("Show", "Show.S02E05.1080p")).toEqual({ season: 2, episodes: [5] });
   });
