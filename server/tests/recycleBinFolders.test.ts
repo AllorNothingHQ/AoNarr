@@ -227,6 +227,33 @@ describe("restoring a folder brings back only what was recycled with it (round 3
     for (const f of files) expect(fs.existsSync(f)).toBe(true);
     expect(most).toBe(1);
   });
+
+  it("reads the recycle times as UTC, so a clock change of the server's own time zone does not split one delete in two", async () => {
+    const folder = path.join(tmp, "lib", "ClockChange");
+    const file = write(path.join(folder, "Movie.mkv"), "movie");
+    await recycleFile(file, "movie", "ClockChange", null);
+    write(path.join(folder, "poster.jpg"), "poster");
+    await recycleFile(folder, "movie", "ClockChange (folder)", null);
+    const fileEntry = await entryFor(file);
+    const folderEntry = await entryFor(folder);
+    // 20 seconds apart in UTC. Read as New York time, the first falls in the hour the clock skips there.
+    await db.prepare("UPDATE recycle_bin SET deleted_at = ? WHERE id = ?").run("2026-03-08 02:59:50", fileEntry.id);
+    await db.prepare("UPDATE recycle_bin SET deleted_at = ? WHERE id = ?").run("2026-03-08 03:00:10", folderEntry.id);
+
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      expect(new Date(2026, 0, 1).getTimezoneOffset()).toBe(300); // the zone took effect
+      await startRestoreFromRecycleBin(Number(folderEntry.id));
+      for (let i = 0; i < 100 && (await entryFor(file)); i++) await new Promise((r) => setTimeout(r, 10));
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+
+    expect(await entryFor(file)).toBeUndefined();
+    expect(fs.readFileSync(file, "utf-8")).toBe("movie");
+  });
 });
 
 /** The bin on another filesystem: the next rename fails with EXDEV, so the move is a copy and then a removal of the source. */

@@ -342,7 +342,7 @@ const SAME_OPERATION_WINDOW_MS = 60_000;
 /** The time of a `deleted_at` text ("YYYY-MM-DD HH:MM:SS", UTC, on both databases), or NaN. */
 function recycledAtMs(text: unknown): number {
   const t = String(text ?? "").trim();
-  return /^d{4}-dd-dd dd:dd:dd/.test(t) ? Date.parse(t.slice(0, 19).replace(" ", "T") + "Z") : Date.parse(t);
+  return /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/.test(t) ? Date.parse(t.slice(0, 19).replace(" ", "T") + "Z") : Date.parse(t);
 }
 
 /** Restores the other entries recycled in the same operation as the folder entry just restored: whose original path is
