@@ -851,6 +851,31 @@ describe("scanAndImportLibrary — series (episodic shape)", () => {
     expect((await db.prepare("SELECT 1 FROM episodes WHERE has_file = 1").all()) as any[]).toHaveLength(0);
   });
 
+  it("leaves no empty show behind when a new one turns out to have more than one season", async () => {
+    const folder = await insertRootFolder("series");
+    writeFile(path.join(folder.path, "Long Show"), "Long Show - Episode 5.mkv");
+    writeFile(path.join(folder.path, "Long Show"), "Long Show - Episode 6.mkv");
+    searchMetadata.mockResolvedValue([{ title: "Long Show", year: 2020, overview: "O", posterUrl: null, externalIds: { tmdb: "5" } }]);
+    fetchSeriesEpisodesFor.mockResolvedValue([
+      { seasonNumber: 1, episodeNumber: 5, title: "S1E5", airDate: null, overview: null },
+      { seasonNumber: 2, episodeNumber: 5, title: "S2E5", airDate: null, overview: null },
+    ]);
+
+    const result = await scanAndImportLibrary("series");
+
+    expect(result).toMatchObject({ matched: 0, created: 0, skipped: 2 });
+    for (const f of result.skippedFiles) expect(f.reason).toContain("more than one season");
+    expect((await db.prepare("SELECT title FROM media_items").all()) as any[]).toEqual([]);
+    expect((await db.prepare("SELECT id FROM episodes").all()) as any[]).toEqual([]);
+    expect(searchMetadata).toHaveBeenCalledTimes(1);
+
+    // A file that names its season still brings the show in, and the unclear ones stay out of it.
+    writeFile(path.join(folder.path, "Long Show"), "Long Show S02E05.mkv");
+    await scanAndImportLibrary("series");
+    const linked = (await db.prepare("SELECT season_number AS s, episode_number AS e FROM episodes WHERE has_file = 1").all()) as any[];
+    expect(linked.map((r) => `${r.s}x${r.e}`)).toEqual(["2x5"]);
+  });
+
   it("skips a file with no detectable season/episode at all", async () => {
     const folder = await insertRootFolder("series");
     writeFile(folder.path, "randomfile.mkv");

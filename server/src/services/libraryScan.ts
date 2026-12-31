@@ -1118,6 +1118,10 @@ async function scanAndImportLibraryInner(
   // scanAndImportLibrary's own comment on jobId above) — safe to call unconditionally.
   updateBackgroundJob("scan", type, { total: files.length });
 
+  // Shows not in the library that a provider lists with several seasons, by the title their files gave: found out once
+  // per scan, for files that name an episode but no season (episodesInShowFolder).
+  const newWithSeveralSeasons = new Set<string>();
+
   for (const filePath of files) {
     if (signal?.aborted) break;
     incrementBackgroundJobDone("scan", type);
@@ -1287,6 +1291,16 @@ async function scanAndImportLibraryInner(
           parsedEpisodes = [numbered.episode];
         }
 
+        const seasonUnclear = (title: string) => {
+          result.skipped++;
+          result.skippedFiles.push({ path: filePath, reason: `"${title}" has more than one season, and neither the filename nor the folder says which one this is` });
+        };
+        if (!seriesMatch && seasonAssumed && newWithSeveralSeasons.has(guessedTitle)) {
+          seasonUnclear(guessedTitle);
+          continue;
+        }
+
+        const isNewShow = !seriesMatch;
         if (!seriesMatch) {
           // A scan run to link one new title's files never creates another title.
           if (linkOnly) {
@@ -1367,8 +1381,13 @@ async function scanAndImportLibraryInner(
 
         // "Episode 5" of a show with several seasons could be in any of them.
         if (seasonAssumed && (await db.prepare("SELECT 1 AS ok FROM episodes WHERE media_item_id = ? AND season_number > 1 LIMIT 1").get(seriesMatch.id))) {
-          result.skipped++;
-          result.skippedFiles.push({ path: filePath, reason: `"${seriesMatch.title}" has more than one season, and neither the filename nor the folder says which one this is` });
+          // Added for this file alone: without the file it would stay behind as an empty, monitored title.
+          if (isNewShow) {
+            await db.prepare("DELETE FROM media_items WHERE id = ?").run(seriesMatch.id);
+            seriesItems.splice(seriesItems.indexOf(seriesMatch), 1);
+            newWithSeveralSeasons.add(guessedTitle);
+          }
+          seasonUnclear(seriesMatch.title);
           continue;
         }
 
