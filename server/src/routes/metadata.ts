@@ -20,7 +20,7 @@ import { insertTracksForAlbum } from "../services/importLists.js";
 import { matchAdditionalProviders } from "../services/libraryScan.js";
 import { syncPrimaryTitle } from "../services/releaseAliases.js";
 import { refreshProviderAliases } from "../services/aliasBackfill.js";
-import { getMediaTypeConfig } from "../services/mediaTypes.js";
+import { getMediaTypeConfig, isValidMediaType } from "../services/mediaTypes.js";
 import { findPossibleDuplicates } from "../services/duplicateCheck.js";
 import { isExcluded } from "../services/importExclusions.js";
 import { log } from "../services/logger.js";
@@ -152,6 +152,7 @@ metadataRouter.post(
   asyncHandler(async (req, res) => {
     const b = req.body ?? {};
     if (!b.type || !b.title) throw new HttpError(400, "type and title are required");
+    if (!isValidMediaType(b.type)) throw new HttpError(400, `Unknown media type "${b.type}"`);
 
     if (!b.confirmDuplicate) {
       const duplicates = await findPossibleDuplicates(b.type, b.title, b.year ?? null, b.externalIds);

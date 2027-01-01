@@ -306,7 +306,7 @@ export const MEDIA_TYPES: Record<string, MediaTypeConfig> = {
 export const MEDIA_TYPE_KEYS = Object.keys(MEDIA_TYPES);
 
 export function isValidMediaType(type: string): boolean {
-  return type in MEDIA_TYPES;
+  return Object.hasOwn(MEDIA_TYPES, type); // not `in`: that also accepts "constructor"
 }
 
 export function getMediaTypeConfig(type: string): MediaTypeConfig {
