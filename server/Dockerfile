@@ -43,7 +43,7 @@ RUN install -d /usr/share/postgresql-common/pgdg \
     && rm -rf /var/lib/apt/lists/*
 # yt-dlp is fetched as a standalone binary (not via pip) to avoid pulling in a whole Python
 # packaging toolchain just for one tool — used by the "ytdlp" download client type.
-RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+RUN curl -fL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
     && chmod +x /usr/local/bin/yt-dlp
 ARG BUILD_TIME=""
 ARG GIT_COMMIT=""
