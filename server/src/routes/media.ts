@@ -1201,9 +1201,8 @@ mediaRouter.get(
 mediaRouter.get(
   "/:id/aliases",
   asyncHandler(async (req, res) => {
-    const row = await db.prepare("SELECT id FROM media_items WHERE id = ?").get(req.params.id);
-    if (!row) throw new HttpError(404, "Media item not found");
-    res.json(await aliasRowsFor(Number(req.params.id)));
+    const row = await loadVisibleParent(req, req.params.id);
+    res.json(await aliasRowsFor(Number(row.id)));
   })
 );
 

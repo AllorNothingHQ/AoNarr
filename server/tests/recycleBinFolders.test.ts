@@ -227,6 +227,110 @@ describe("restoring a folder brings back only what was recycled with it (round 3
     for (const f of files) expect(fs.existsSync(f)).toBe(true);
     expect(most).toBe(1);
   });
+
+  it("reads the recycle times as UTC, so a clock change of the server's own time zone does not split one delete in two", async () => {
+    const folder = path.join(tmp, "lib", "ClockChange");
+    const file = write(path.join(folder, "Movie.mkv"), "movie");
+    await recycleFile(file, "movie", "ClockChange", null);
+    write(path.join(folder, "poster.jpg"), "poster");
+    await recycleFile(folder, "movie", "ClockChange (folder)", null);
+    const fileEntry = await entryFor(file);
+    const folderEntry = await entryFor(folder);
+    // 20 seconds apart in UTC. Read as New York time, the first falls in the hour the clock skips there.
+    await db.prepare("UPDATE recycle_bin SET deleted_at = ? WHERE id = ?").run("2026-03-08 02:59:50", fileEntry.id);
+    await db.prepare("UPDATE recycle_bin SET deleted_at = ? WHERE id = ?").run("2026-03-08 03:00:10", folderEntry.id);
+
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      expect(new Date(2026, 0, 1).getTimezoneOffset()).toBe(300); // the zone took effect
+      await startRestoreFromRecycleBin(Number(folderEntry.id));
+      for (let i = 0; i < 100 && (await entryFor(file)); i++) await new Promise((r) => setTimeout(r, 10));
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+
+    expect(await entryFor(file)).toBeUndefined();
+    expect(fs.readFileSync(file, "utf-8")).toBe("movie");
+  });
+});
+
+/** The bin on another filesystem: the next rename fails with EXDEV, so the move is a copy and then a removal of the source. */
+function nextMoveCrossesFilesystems(): void {
+  vi.spyOn(fsp, "rename").mockRejectedValueOnce(Object.assign(new Error("cross-device link"), { code: "EXDEV" }));
+}
+
+/** Removing `source` removes `removedFirst` and then fails, as it does on an entry that is busy or not writable. */
+function removalStopsPartWay(source: string, removedFirst: string[]): void {
+  const real = fsp.rm.bind(fsp);
+  vi.spyOn(fsp, "rm").mockImplementation((async (target: any, options: any) => {
+    if (target !== source) return real(target, options);
+    for (const file of removedFirst) await real(file, { force: true });
+    throw Object.assign(new Error("resource busy or locked"), { code: "EBUSY" });
+  }) as any);
+}
+
+describe("a move into a bin on another filesystem that cannot remove the original (review 2026-12-31)", () => {
+  it("keeps the complete copy and records it when only part of the folder could be removed", async () => {
+    const folder = path.join(tmp, "lib", "Half Removed");
+    const gone = write(path.join(folder, "01.flac"), "track one");
+    const stuck = write(path.join(folder, "02.flac"), "track two");
+    nextMoveCrossesFilesystems();
+    removalStopsPartWay(folder, [gone]);
+
+    expect(await recycleFile(folder, "artist", "Half Removed", null)).toBe(false); // part of it is still there
+
+    expect(fs.existsSync(gone)).toBe(false);
+    expect(fs.readFileSync(stuck, "utf-8")).toBe("track two");
+    const entry = await entryFor(folder);
+    expect(entry).toBeTruthy();
+    expect(fs.readFileSync(path.join(entry.recycle_path, "01.flac"), "utf-8")).toBe("track one");
+    expect(fs.readFileSync(path.join(entry.recycle_path, "02.flac"), "utf-8")).toBe("track two");
+    expect(Number(entry.size_bytes)).toBe("track one".length + "track two".length);
+
+    // Restore puts back what was removed and replaces nothing.
+    vi.restoreAllMocks();
+    await startRestoreFromRecycleBin(Number(entry.id));
+    const after = await settled(Number(entry.id));
+    expect(fs.readFileSync(gone, "utf-8")).toBe("track one");
+    expect(fs.readFileSync(stuck, "utf-8")).toBe("track two");
+    expect(after.restore_error).toMatch(/already exist/);
+  });
+
+  it("keeps the copy of a file when it cannot be seen whether the original is still there", async () => {
+    const file = write(path.join(tmp, "lib", "Dead Mount", "Movie.mkv"), "movie");
+    nextMoveCrossesFilesystems();
+    removalStopsPartWay(file, [file]);
+    const realLstat = fsp.lstat.bind(fsp) as any;
+    vi.spyOn(fsp, "lstat").mockImplementation((async (target: any, ...rest: any[]) => {
+      // The share drops out once the original is gone from it.
+      if (target === file && !fs.existsSync(file)) throw Object.assign(new Error("transport endpoint is not connected"), { code: "ENOTCONN" });
+      return realLstat(target, ...rest);
+    }) as any);
+
+    expect(await recycleFile(file, "movie", "Dead Mount", null)).toBe(false);
+
+    const entry = await entryFor(file);
+    expect(entry).toBeTruthy();
+    expect(fs.readFileSync(entry.recycle_path, "utf-8")).toBe("movie");
+  });
+
+  it("still drops an incomplete copy when the copy itself failed", async () => {
+    const folder = path.join(tmp, "lib", "Copy Failed");
+    const track = write(path.join(folder, "01.flac"), "track one");
+    nextMoveCrossesFilesystems();
+    vi.spyOn(fsp, "cp").mockImplementationOnce((async (_src: any, dest: any) => {
+      write(path.join(String(dest), "01.flac"), "tra");
+      throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+    }) as any);
+
+    expect(await recycleFile(folder, "artist", "Copy Failed", null)).toBe(false);
+
+    expect(fs.readFileSync(track, "utf-8")).toBe("track one");
+    expect(await entryFor(folder)).toBeUndefined();
+    expect(fs.readdirSync(path.join(tmp, "bin", "artist")).filter((n) => n.endsWith("Copy Failed"))).toEqual([]);
+  });
 });
 
 describe("the size of a recycled folder (round 30c review L7)", () => {

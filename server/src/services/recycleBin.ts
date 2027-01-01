@@ -163,10 +163,21 @@ export async function recycleFile(filePath: string, mediaType: string, title: st
     // it, and the callers (delete, upgrade replace, archive, corrupt-media flows) all treat `false`
     // as "not gone". Only a disabled bin, the user's explicit choice, deletes outright (above).
     log.warn(`[recycleBin] failed to recycle "${filePath}", leaving it in place:`, (err as Error).message);
-    // A cross-device move that copied the file but could not remove the source (a read-only mount)
-    // leaves a full copy in the bin with no row to find it by; every retry would add another.
-    if (dest && (await entryExists(filePath))) await fsp.rm(dest, { recursive: true, force: true }).catch(() => {});
-    return !(await entryExists(filePath));
+    if (!(err instanceof SourceNotRemovedError)) {
+      // The source is untouched: what is in the bin, if anything, is a copy that was cut short.
+      if (dest && (await entryExists(filePath))) await fsp.rm(dest, { recursive: true, force: true }).catch(() => {});
+      return !(await entryExists(filePath));
+    }
+    // A cross-device move that copied everything but could not remove the source. A single file that is seen to be
+    // still there (a read-only mount) is whole, so its copy goes: every retry would add another. Anything else keeps
+    // the copy, recorded below: part of a folder may be removed already, and a mount that stopped answering does not
+    // tell, so the copy can be all that is left.
+    const source = await lstatAsync(filePath).catch(() => null);
+    if (source && !source.isDirectory()) {
+      await fsp.rm(dest, { recursive: true, force: true }).catch(() => {});
+      return false;
+    }
+    log.warn(`[recycleBin] "${filePath}" may be partly removed; its complete copy stays in the recycle bin, where it can be restored`);
   }
 
   if (isFolder) {
@@ -195,13 +206,23 @@ export async function recycleFile(filePath: string, mediaType: string, title: st
   return !(await entryExists(filePath));
 }
 
+/** A cross-device move that finished its copy and then could not remove (all of) the source: `dest` is complete, the
+ * source may not be. */
+class SourceNotRemovedError extends Error {
+  constructor(cause: unknown) {
+    super((cause as Error).message, { cause });
+    this.name = "SourceNotRemovedError";
+  }
+}
+
 /** Shared by recycleFile (above) and startRestoreFromRecycleBin (below) — either direction can
  * mean moving a many-GB remux across a filesystem boundary (rename() fails with EXDEV; common in
  * Docker, where /config and /media are often separate mounts), and a synchronous copy would block
  * Node's single event loop for the entire copy. fs.promises' copyFile/rename hand the work to
  * libuv's thread pool instead, so the rest of the app (every other request, from every user) keeps
  * responding while a big move is in flight. With `stagingPath`, a cross-device copy goes there
- * first and is renamed into place only once complete. */
+ * first and is renamed into place only once complete. Throws SourceNotRemovedError when only the
+ * removal of the source failed. */
 async function moveFileAsync(src: string, dest: string, stagingPath?: string): Promise<void> {
   try {
     await fsp.rename(src, dest);
@@ -221,7 +242,11 @@ async function moveFileAsync(src: string, dest: string, stagingPath?: string): P
     } else {
       await fsp.cp(src, dest, { recursive: true });
     }
-    await fsp.rm(src, { recursive: true, force: true });
+    try {
+      await fsp.rm(src, { recursive: true, force: true });
+    } catch (removeErr) {
+      throw new SourceNotRemovedError(removeErr);
+    }
   }
 }
 
@@ -317,7 +342,7 @@ const SAME_OPERATION_WINDOW_MS = 60_000;
 /** The time of a `deleted_at` text ("YYYY-MM-DD HH:MM:SS", UTC, on both databases), or NaN. */
 function recycledAtMs(text: unknown): number {
   const t = String(text ?? "").trim();
-  return /^d{4}-dd-dd dd:dd:dd/.test(t) ? Date.parse(t.slice(0, 19).replace(" ", "T") + "Z") : Date.parse(t);
+  return /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/.test(t) ? Date.parse(t.slice(0, 19).replace(" ", "T") + "Z") : Date.parse(t);
 }
 
 /** Restores the other entries recycled in the same operation as the folder entry just restored: whose original path is
