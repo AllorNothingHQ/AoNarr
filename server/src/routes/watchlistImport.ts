@@ -9,6 +9,7 @@ import { autoSelectRootFolderId } from "../services/rootFolderSelect.js";
 import { findPossibleDuplicates } from "../services/duplicateCheck.js";
 import { queueForReview } from "../services/importReview.js";
 import { verifyProviderHit } from "../services/titleMatch.js";
+import { isValidMediaType } from "../services/mediaTypes.js";
 import { log } from "../services/logger.js";
 import type { MediaType } from "../types/index.js";
 
@@ -54,6 +55,10 @@ watchlistImportRouter.post(
 
     for (const row of rows) {
       if (!row.title) continue;
+      if (!isValidMediaType(row.type)) {
+        results.push({ title: row.title, status: "error", detail: `Unknown media type "${row.type}"` });
+        continue;
+      }
       try {
         if ((await findPossibleDuplicates(row.type, row.title, row.year)).length > 0) {
           results.push({ title: row.title, status: "skipped_duplicate" });

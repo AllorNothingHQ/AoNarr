@@ -51,6 +51,16 @@ async function episodeRows(mediaItemId: number) {
     .all(mediaItemId)) as { season_number: number; episode_number: number; monitored: number }[];
 }
 
+describe("POST /api/metadata/import — media type", () => {
+  // "constructor" is on every object, so a plain `in` check lets it through.
+  it.each(["nonsense", "constructor"])("refuses the unknown type %s and adds nothing", async (type) => {
+    const res = await importMedia({ type, title: "Wrong Type Import" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain(type);
+    expect(await db.prepare("SELECT id FROM media_items WHERE title = 'Wrong Type Import'").all()).toEqual([]);
+  });
+});
+
 describe("POST /api/metadata/import — artwork", () => {
   const credentialed = "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=dev-1&devpassword=dev-secret&ssid=me&sspassword=my-secret&jeuid=3&media=box-2D(wor)";
   const backdropRef = "screenscraper:https://neoclone.screenscraper.fr/api2/mediaJeu.php?jeuid=3&media=fanart";
