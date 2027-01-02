@@ -338,6 +338,15 @@ describe.skipIf(!available)("writeAudioTags through ffmpeg (real files)", () => 
       expect(leftovers(path.dirname(file))).toEqual([]);
     });
 
+    it("keeps its chapter titles when the other tags are scrubbed", async () => {
+      const file = fresh("scrubbed.m4b", book);
+
+      expect(await writeAudioTags(file, { ...INFO, title: "Book" }, { scrub: true })).toMatchObject({ outcome: "written" });
+
+      expect(tagsOf(file).title).toBe("Book");
+      expect(probe(file).chapters.map((c: any) => c.tags?.title)).toEqual(["One", "Two"]);
+    });
+
     it("leaves a file alone that carries a tag the MP4 muxer would lose, unless the tags are being scrubbed", async () => {
       const file = fresh("asin.m4b", (target) =>
         ffmpeg(["-f", "lavfi", "-i", "sine=frequency=330:duration=2", "-c:a", "aac", "-b:a", "64k", "-metadata", "ASIN=B000TESTING", "-movflags", "+use_metadata_tags", "-f", "ipod", target])

@@ -125,6 +125,8 @@ export interface ProbedAudio {
   /** Video streams that are not cover art. */
   videoStreams: number;
   chapters: number;
+  /** The title of each chapter, empty for one without. */
+  chapterTitles: string[];
   duration: number | null;
   /** The container's tags, keys in lower case. */
   formatTags: Map<string, string>;
@@ -145,6 +147,7 @@ export function parseProbe(json: any): ProbedAudio {
   const streams: any[] = Array.isArray(json?.streams) ? json.streams : [];
   const audio = streams.filter((s) => s.codec_type === "audio");
   const isPicture = (s: any) => s.codec_type === "video" && Number(s.disposition?.attached_pic) === 1;
+  const chapters: any[] = Array.isArray(json?.chapters) ? json.chapters : [];
   const duration = Number(json?.format?.duration);
   const formatTags = tagMap(json?.format?.tags);
   return {
@@ -152,7 +155,8 @@ export function parseProbe(json: any): ProbedAudio {
     audioCodec: audio[0]?.codec_name ?? null,
     pictures: streams.filter(isPicture).length,
     videoStreams: streams.filter((s) => s.codec_type === "video" && !isPicture(s)).length,
-    chapters: Array.isArray(json?.chapters) ? json.chapters.length : 0,
+    chapters: chapters.length,
+    chapterTitles: chapters.map((c) => String(c.tags?.title ?? "")),
     duration: Number.isFinite(duration) && duration > 0 ? duration : null,
     formatTags,
     streamTags: tagMap(audio[0]?.tags),
@@ -331,7 +335,10 @@ export function buildFfmpegArgs(plan: FfmpegPlan): string[] {
   if (plan.coverFile) args.push("-map", "1:v");
   else args.push("-map", "0:v?");
   if (plan.format === "mp4") args.push("-map_chapters", "0");
-  args.push("-map_metadata", plan.scrub ? "-1" : "0", "-c", "copy");
+  // Scrubbing drops the file's and the streams' tags. A plain "-map_metadata -1" would drop the chapter titles with them.
+  if (plan.scrub) args.push("-map_metadata:g", "-1", "-map_metadata:s", "-1");
+  else args.push("-map_metadata", "0");
+  args.push("-c", "copy");
   if (plan.coverFile) {
     args.push("-disposition:v:0", "attached_pic");
     if (plan.format === "flac") args.push("-metadata:s:v:0", "comment=Cover (front)");
@@ -375,6 +382,7 @@ export function verifyTaggedOutput(
   const expectedPictures = plan.coverEmbedded ? 1 : source.pictures;
   if (output.pictures !== expectedPictures) return `the tagged copy has ${output.pictures} picture(s), expected ${expectedPictures}`;
   if (plan.format !== "flac" && output.chapters !== source.chapters) return `the tagged copy has ${output.chapters} chapter(s), the file has ${source.chapters}`;
+  if (plan.format !== "flac" && output.chapterTitles.some((title, i) => title !== source.chapterTitles[i])) return "the tagged copy has other chapter titles than the file";
   const stillMissing = missingTagPairs(plan.pairs, commentTags(output, plan.format));
   if (stillMissing.length > 0) return `the tags did not read back (${stillMissing.map(([key]) => key).join(", ")})`;
   return null;

@@ -46,6 +46,7 @@ interface ProbeSpec {
   pictures?: number;
   video?: number;
   chapters?: number;
+  chapterTitles?: string[];
   tags?: Record<string, string>;
   streamTags?: Record<string, string>;
 }
@@ -58,7 +59,7 @@ function probeJson(spec: ProbeSpec): string {
   return JSON.stringify({
     streams,
     format: { duration: spec.duration === null ? undefined : String(spec.duration ?? 120), tags: spec.tags ?? {} },
-    chapters: Array.from({ length: spec.chapters ?? 0 }, (_, i) => ({ id: i })),
+    chapters: Array.from({ length: spec.chapters ?? 0 }, (_, i) => ({ id: i, tags: { title: spec.chapterTitles?.[i] ?? `Chapter ${i + 1}` } })),
   });
 }
 
@@ -200,8 +201,10 @@ describe("the ffmpeg command", () => {
     expect(args).not.toContain("-map_chapters");
   });
 
-  it("scrubbing drops the metadata mapping", () => {
-    expect(buildFfmpegArgs({ ...base, scrub: true })[buildFfmpegArgs({ ...base, scrub: true }).indexOf("-map_metadata") + 1]).toBe("-1");
+  it("scrubbing drops the tags of the file and its streams, not those of the chapters", () => {
+    const args = buildFfmpegArgs({ ...base, scrub: true });
+    expect(args).not.toContain("-map_metadata");
+    expect(args.join(" ")).toContain("-map_metadata:g -1 -map_metadata:s -1");
   });
 
   it("keeps an M4B's chapters and brand, and starts it fast", () => {
@@ -252,6 +255,7 @@ describe("the rules a tagged copy passes before it replaces the file", () => {
     expect(verify(output({ duration: null }))).toMatch(/cannot be compared/);
     expect(verify(output({ pictures: 0 }))).toMatch(/0 picture/);
     expect(verify(output({ chapters: 1 }))).toMatch(/1 chapter/);
+    expect(verify(output({ chapterTitles: ["", ""] }))).toMatch(/other chapter titles/);
     expect(verify(output({}), { size: 100 })).toMatch(/100 bytes/);
   });
 
@@ -419,7 +423,7 @@ describe("writing a file through a runner", () => {
       const { file } = audioFile("n.m4b");
       const f = fake({ source: { codec: "aac", tags: { asin: "B0123" } }, sourcePath: file, output: (d) => ({ ...d, tags: { title: d.tags!.title, artist: d.tags!.artist, album: d.tags!.album, album_artist: d.tags!.album_artist, track: d.tags!.track, date: d.tags!.date } }) });
       expect(await writeAudioTags(file, INFO, { runner: f.runner, scrub: true })).toMatchObject({ outcome: "written" });
-      expect(f.ffmpegCalls[0][f.ffmpegCalls[0].indexOf("-map_metadata") + 1]).toBe("-1");
+      expect(f.ffmpegCalls[0][f.ffmpegCalls[0].indexOf("-map_metadata:g") + 1]).toBe("-1");
     });
 
     it("skips a format it cannot write without starting anything", async () => {
